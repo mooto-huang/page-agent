@@ -50,7 +50,7 @@ export class TabsController {
 	private task: string = ''
 
 	async init(task: string, options: TabsInitOptions = {}) {
-		const { includeInitialTab = true, experimentalIncludeAllTabs = false } = options
+		const { includeInitialTab = true, experimentalIncludeAllTabs = false, windowId } = options
 		debug('init', task, options)
 
 		if (this.disposed) {
@@ -65,6 +65,11 @@ export class TabsController {
 		this.initialTabId = null
 		this.experimentalIncludeAllTabs = experimentalIncludeAllTabs
 		this.task = task
+
+		if (windowId !== undefined) {
+			this.windowId = windowId
+			return
+		}
 
 		const activeTabResult = await sendMessage({
 			type: 'TAB_CONTROL',
@@ -397,6 +402,7 @@ export class TabsController {
 export interface TabsInitOptions {
 	includeInitialTab?: boolean
 	experimentalIncludeAllTabs?: boolean
+	windowId?: number | null
 }
 
 export type TabAction =

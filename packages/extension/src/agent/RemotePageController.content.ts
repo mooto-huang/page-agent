@@ -3,9 +3,10 @@
  */
 import { PageController } from '@page-agent/page-controller'
 
+import { initTabGuardMaskSync, runGuardedPageAction } from '@/plugins/tab-guard/content'
+
 export function initPageController() {
 	let pageController: PageController | null = null
-	let intervalID: number | null = null
 
 	const myTabIdPromise = chrome.runtime
 		.sendMessage({ type: 'PAGE_CONTROL', action: 'get_my_tab_id' })
@@ -27,35 +28,17 @@ export function initPageController() {
 		return pageController
 	}
 
-	intervalID = window.setInterval(async () => {
-		const agentHeartbeat = (await chrome.storage.local.get('agentHeartbeat')).agentHeartbeat
-		const now = Date.now()
-		const agentInTouch = typeof agentHeartbeat === 'number' && now - agentHeartbeat < 2_000
-
-		const isAgentRunning = (await chrome.storage.local.get('isAgentRunning')).isAgentRunning
-		const currentTabId = (await chrome.storage.local.get('currentTabId')).currentTabId
-
-		const shouldShowMask = isAgentRunning && agentInTouch && currentTabId === (await myTabIdPromise)
-
-		if (shouldShowMask) {
-			const pc = getPC()
-			pc.initMask()
-			await pc.showMask()
-		} else {
-			// await getPC().hideMask()
-			if (pageController) {
-				pageController.hideMask()
-				pageController.cleanUpHighlights()
-			}
-		}
-
-		if (!isAgentRunning && agentInTouch) {
+	initTabGuardMaskSync({
+		getPC,
+		getExistingPC: () => pageController,
+		disposePC: () => {
 			if (pageController) {
 				pageController.dispose()
 				pageController = null
 			}
-		}
-	}, 500)
+		},
+		myTabIdPromise,
+	})
 
 	chrome.runtime.onMessage.addListener((message, sender, sendResponse): true | undefined => {
 		if (message.type !== 'PAGE_CONTROL') {
@@ -82,7 +65,7 @@ export function initPageController() {
 			case 'scroll':
 			case 'scroll_horizontally':
 			case 'execute_javascript':
-				pc[methodName](...(payload || []))
+				runGuardedPageAction(() => pc[methodName](...(payload || [])))
 					.then((result: any) => sendResponse(result))
 					.catch((error: any) =>
 						sendResponse({

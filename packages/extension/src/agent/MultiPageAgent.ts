@@ -1,5 +1,7 @@
 import { type AgentConfig, PageAgentCore } from '@page-agent/core'
 
+import { type TabGuardInstance, createTabGuard } from '@/plugins/tab-guard/controller'
+
 import { RemotePageController } from './RemotePageController'
 import { TabsController } from './TabsController'
 import SYSTEM_PROMPT from './system_prompt.md?raw'
@@ -22,10 +24,16 @@ interface MultiPageAgentConfig extends AgentConfig {
  * - can be used from a side panel or a content script
  */
 export class MultiPageAgent extends PageAgentCore {
+	#tabGuard: TabGuardInstance
+
 	constructor(config: MultiPageAgentConfig) {
 		// multi page controller
-		const tabsController = new TabsController()
-		const pageController = new RemotePageController(tabsController)
+		const tabGuard = createTabGuard()
+		const tabsController = tabGuard.wrapTabsController(new TabsController())
+		const pageController = tabGuard.wrapPageController(
+			new RemotePageController(tabsController),
+			tabsController
+		)
 		const customTools = createTabTools(tabsController)
 
 		// system prompt - auto-detect language if not specified
@@ -79,8 +87,11 @@ export class MultiPageAgent extends PageAgentCore {
 				chrome.storage.local.set({ isAgentRunning: false }).catch(console.error)
 
 				tabsController.dispose()
+				tabGuard.onDispose()
 			},
 		})
+
+		this.#tabGuard = tabGuard
 
 		this.addEventListener('statuschange', () => {
 			const running = this.status === 'running'
@@ -94,7 +105,18 @@ export class MultiPageAgent extends PageAgentCore {
 				heartBeatInterval = null
 			}
 
+			if (!running) {
+				void tabGuard.onTaskEnd()
+			}
+
 			chrome.storage.local.set({ isAgentRunning: running }).catch(console.error)
 		})
+	}
+
+	override async stop(): Promise<void> {
+		if (this.status === 'running') {
+			this.#tabGuard.onAbort()
+		}
+		return super.stop()
 	}
 }
