@@ -1,6 +1,16 @@
+import { defaultCdpGuard } from './cdp'
 import type { TabGuardAction, TabGuardFocusWindow, TabStateInfo } from './storage'
 
 const PREFIX = '[TabGuard.background]'
+
+const ACTIVE_GUARD_ACTIONS = new Set<TabGuardAction>([
+	'open_new_window',
+	'check_window',
+	'activate_tab',
+	'set_auto_discardable',
+	'get_tab_state',
+	'cdp_attach',
+])
 
 export function handleTabGuardMessage(
 	message: { type: 'TAB_GUARD'; action: TabGuardAction; payload?: any },
@@ -8,6 +18,10 @@ export function handleTabGuardMessage(
 	sendResponse: (response: unknown) => void
 ): true | undefined {
 	const { action, payload } = message
+
+	if (ACTIVE_GUARD_ACTIONS.has(action)) {
+		defaultCdpGuard.touchActivity()
+	}
 
 	switch (action) {
 		case 'open_new_window': {
@@ -103,29 +117,42 @@ export function handleTabGuardMessage(
 		}
 
 		case 'get_tab_state': {
-			chrome.tabs
-				.get(payload?.tabId as number)
-				.then((tab) => {
-					const rawTab = tab as unknown as Record<string, unknown>
-					const state: TabStateInfo = {
-						exists: true,
-						active: tab.active,
-						frozen: Boolean(rawTab.frozen),
-						discarded: tab.discarded,
-						status: tab.status,
-						windowId: tab.windowId,
+			;(async () => {
+				const tabId = payload?.tabId as number
+				const tab = await chrome.tabs.get(tabId)
+				const rawTab = tab as unknown as Record<string, unknown>
+
+				let windowFocused: boolean | undefined
+				if (tab.windowId != null && typeof chrome !== 'undefined' && chrome.windows?.get) {
+					try {
+						const win = await chrome.windows.get(tab.windowId)
+						windowFocused = win.focused && win.state !== 'minimized'
+					} catch {
+						// Best-effort window focus check.
 					}
-					sendResponse({ success: true, state })
-				})
-				.catch(() => {
-					const state: TabStateInfo = {
-						exists: false,
-						active: false,
-						frozen: false,
-						discarded: false,
-					}
-					sendResponse({ success: true, state })
-				})
+				}
+
+				const state: TabStateInfo = {
+					exists: true,
+					active: tab.active,
+					frozen: Boolean(rawTab.frozen),
+					discarded: tab.discarded,
+					status: tab.status,
+					windowId: tab.windowId,
+					...(windowFocused !== undefined ? { windowFocused } : {}),
+					cdpAttached: defaultCdpGuard.isAttached(tabId),
+				}
+				sendResponse({ success: true, state })
+			})().catch(() => {
+				const state: TabStateInfo = {
+					exists: false,
+					active: false,
+					frozen: false,
+					discarded: false,
+					cdpAttached: false,
+				}
+				sendResponse({ success: true, state })
+			})
 			return true
 		}
 
@@ -135,6 +162,47 @@ export function handleTabGuardMessage(
 				.then(() => {
 					sendResponse({ success: true })
 				})
+				.catch((error) => {
+					sendResponse({
+						success: false,
+						error: error instanceof Error ? error.message : String(error),
+					})
+				})
+			return true
+		}
+
+		case 'cdp_attach': {
+			defaultCdpGuard
+				.attachTab(payload?.tabId as number)
+				.then((result) => sendResponse(result))
+				.catch((error) => {
+					sendResponse({
+						success: false,
+						attached: false,
+						error: error instanceof Error ? error.message : String(error),
+					})
+				})
+			return true
+		}
+
+		case 'cdp_detach': {
+			defaultCdpGuard
+				.detachTab(payload?.tabId as number)
+				.then((result) => sendResponse(result))
+				.catch((error) => {
+					sendResponse({
+						success: false,
+						error: error instanceof Error ? error.message : String(error),
+					})
+				})
+			return true
+		}
+
+		case 'cdp_detach_all': {
+			const tabIds = Array.isArray(payload?.tabIds) ? (payload.tabIds as number[]) : undefined
+			defaultCdpGuard
+				.detachAll(tabIds)
+				.then((result) => sendResponse(result))
 				.catch((error) => {
 					sendResponse({
 						success: false,

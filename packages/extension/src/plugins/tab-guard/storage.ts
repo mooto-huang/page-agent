@@ -4,14 +4,17 @@ export interface TabGuardConfig {
 	enabled: boolean
 	tabExecutionMode: TabExecutionMode
 	autoWakeStalledTab: boolean
+	cdpKeepAlive: boolean
 }
 
 export const TAB_GUARD_STORAGE_KEY = 'tabGuardConfig'
+export const CDP_KEEPALIVE_PORT_NAME = 'tab-guard-cdp'
 
 export const DEFAULT_TAB_GUARD_CONFIG: TabGuardConfig = {
 	enabled: true,
 	tabExecutionMode: 'background',
 	autoWakeStalledTab: true,
+	cdpKeepAlive: false,
 }
 
 export type TabGuardFocusWindow = boolean | 'if-minimized'
@@ -23,6 +26,9 @@ export type TabGuardAction =
 	| 'set_auto_discardable'
 	| 'get_tab_state'
 	| 'close_tab'
+	| 'cdp_attach'
+	| 'cdp_detach'
+	| 'cdp_detach_all'
 
 export interface TabStateInfo {
 	exists: boolean
@@ -31,6 +37,8 @@ export interface TabStateInfo {
 	discarded: boolean
 	status?: string
 	windowId?: number
+	windowFocused?: boolean
+	cdpAttached?: boolean
 }
 
 const VALID_EXECUTION_MODES = new Set<TabExecutionMode>(['background', 'foreground', 'window'])
@@ -39,6 +47,12 @@ function isStorageAvailable(): boolean {
 	if (typeof chrome === 'undefined') return false
 	if (chrome.runtime !== undefined && !chrome.runtime.id) return false
 	return Boolean(chrome.storage?.local)
+}
+
+export function isCdpDebuggerSupported(): boolean {
+	if (typeof chrome === 'undefined') return false
+	if (chrome.runtime !== undefined && !chrome.runtime.id) return false
+	return Boolean((chrome as unknown as Record<string, unknown>).debugger)
 }
 
 export function normalizeTabGuardConfig(raw: unknown): TabGuardConfig {
@@ -60,10 +74,14 @@ export function normalizeTabGuardConfig(raw: unknown): TabGuardConfig {
 			? obj.autoWakeStalledTab
 			: DEFAULT_TAB_GUARD_CONFIG.autoWakeStalledTab
 
+	const cdpKeepAlive =
+		typeof obj.cdpKeepAlive === 'boolean' ? obj.cdpKeepAlive : DEFAULT_TAB_GUARD_CONFIG.cdpKeepAlive
+
 	return {
 		enabled,
 		tabExecutionMode,
 		autoWakeStalledTab,
+		cdpKeepAlive,
 	}
 }
 

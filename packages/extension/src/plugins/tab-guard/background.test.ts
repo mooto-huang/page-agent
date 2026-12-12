@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { handleTabGuardMessage } from './background'
+import { defaultCdpGuard } from './cdp'
 import type { TabGuardAction } from './storage'
 
 async function dispatch(
@@ -27,6 +28,7 @@ describe('tab-guard background', () => {
 	})
 
 	afterEach(() => {
+		defaultCdpGuard.dispose()
 		if (originalChrome === undefined) {
 			delete (globalThis as any).chrome
 		} else {
@@ -165,6 +167,7 @@ describe('tab-guard background', () => {
 				discarded: false,
 				status: 'complete',
 				windowId: 10,
+				cdpAttached: false,
 			},
 		})
 
@@ -176,6 +179,7 @@ describe('tab-guard background', () => {
 				active: false,
 				frozen: false,
 				discarded: false,
+				cdpAttached: false,
 			},
 		})
 
@@ -191,5 +195,107 @@ describe('tab-guard background', () => {
 		expect(unknown.asyncResult).toBe(false)
 		expect(unknown.response.success).toBe(false)
 		expect(unknown.response.error).toContain('Unknown TAB_GUARD action')
+	})
+
+	it('routes cdp_attach, cdp_detach, and cdp_detach_all through defaultCdpGuard', async () => {
+		const attach = vi.fn(async () => {})
+		const detach = vi.fn(async () => {})
+		const sendCommand = vi.fn(async () => ({}))
+
+		vi.stubGlobal('chrome', {
+			runtime: { id: 'ext-id' },
+			storage: {
+				local: {
+					get: vi.fn(async () => ({ isAgentRunning: true, agentHeartbeat: Date.now() })),
+				},
+			},
+			tabs: {
+				get: vi.fn(async (tabId: number) => ({ id: tabId, url: 'https://app.example.com' })),
+				onUpdated: { addListener: vi.fn(), removeListener: vi.fn() },
+				onRemoved: { addListener: vi.fn(), removeListener: vi.fn() },
+			},
+			debugger: {
+				attach,
+				detach,
+				sendCommand,
+				getTargets: vi.fn(async () => []),
+				onDetach: { addListener: vi.fn(), removeListener: vi.fn() },
+			},
+		})
+
+		const attachRes = await dispatch('cdp_attach', { tabId: 42 })
+		expect(attachRes.asyncResult).toBe(true)
+		expect(attachRes.response).toEqual({ success: true, attached: true })
+		expect(attach).toHaveBeenCalledWith({ tabId: 42 }, '1.3')
+
+		const detachRes = await dispatch('cdp_detach', { tabId: 42 })
+		expect(detachRes.response).toEqual({ success: true })
+		expect(detach).toHaveBeenCalledWith({ tabId: 42 })
+
+		// Re-attach then test cdp_detach_all
+		await dispatch('cdp_attach', { tabId: 43 })
+		const detachAllRes = await dispatch('cdp_detach_all')
+		expect(detachAllRes.response).toEqual({ success: true })
+		expect(detach).toHaveBeenCalledWith({ tabId: 43 })
+	})
+
+	it('reports windowFocused and live cdpAttached status in get_tab_state', async () => {
+		let currentWindow = { id: 77, focused: true, state: 'normal' }
+
+		vi.stubGlobal('chrome', {
+			runtime: { id: 'ext-id' },
+			storage: {
+				local: {
+					get: vi.fn(async () => ({ isAgentRunning: true, agentHeartbeat: Date.now() })),
+				},
+			},
+			tabs: {
+				get: vi.fn(async (tabId: number) => ({
+					id: tabId,
+					url: 'https://erp.example.com',
+					active: true,
+					discarded: false,
+					status: 'complete',
+					windowId: 77,
+				})),
+				onUpdated: { addListener: vi.fn(), removeListener: vi.fn() },
+				onRemoved: { addListener: vi.fn(), removeListener: vi.fn() },
+			},
+			windows: {
+				get: vi.fn(async () => currentWindow),
+			},
+			debugger: {
+				attach: vi.fn(async () => {}),
+				detach: vi.fn(async () => {}),
+				sendCommand: vi.fn(async () => ({})),
+				getTargets: vi.fn(async () => []),
+				onDetach: { addListener: vi.fn(), removeListener: vi.fn() },
+			},
+		})
+
+		await dispatch('cdp_attach', { tabId: 55 })
+
+		const focusedRes = await dispatch('get_tab_state', { tabId: 55 })
+		expect(focusedRes.response).toEqual({
+			success: true,
+			state: {
+				exists: true,
+				active: true,
+				frozen: false,
+				discarded: false,
+				status: 'complete',
+				windowId: 77,
+				windowFocused: true,
+				cdpAttached: true,
+			},
+		})
+
+		currentWindow = { id: 77, focused: false, state: 'normal' }
+		const blurredRes = await dispatch('get_tab_state', { tabId: 55 })
+		expect(blurredRes.response.state.windowFocused).toBe(false)
+
+		currentWindow = { id: 77, focused: true, state: 'minimized' }
+		const minimizedRes = await dispatch('get_tab_state', { tabId: 55 })
+		expect(minimizedRes.response.state.windowFocused).toBe(false)
 	})
 })

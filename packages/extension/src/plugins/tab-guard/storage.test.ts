@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
 	DEFAULT_TAB_GUARD_CONFIG,
 	TAB_GUARD_STORAGE_KEY,
+	isCdpDebuggerSupported,
 	loadTabGuardConfig,
 	normalizeTabGuardConfig,
 	saveTabGuardConfig,
@@ -34,11 +35,13 @@ describe('tab-guard storage', () => {
 				enabled: false,
 				tabExecutionMode: 'invalid-mode',
 				autoWakeStalledTab: 'yes',
+				cdpKeepAlive: 'true',
 			})
 		).toEqual({
 			enabled: false,
 			tabExecutionMode: 'background',
 			autoWakeStalledTab: true,
+			cdpKeepAlive: false,
 		})
 
 		expect(
@@ -46,11 +49,13 @@ describe('tab-guard storage', () => {
 				enabled: true,
 				tabExecutionMode: 'window',
 				autoWakeStalledTab: false,
+				cdpKeepAlive: true,
 			})
 		).toEqual({
 			enabled: true,
 			tabExecutionMode: 'window',
 			autoWakeStalledTab: false,
+			cdpKeepAlive: true,
 		})
 	})
 
@@ -74,7 +79,7 @@ describe('tab-guard storage', () => {
 		})
 
 		const p1 = saveTabGuardConfig({ tabExecutionMode: 'window' })
-		const p2 = saveTabGuardConfig({ autoWakeStalledTab: false })
+		const p2 = saveTabGuardConfig({ autoWakeStalledTab: false, cdpKeepAlive: true })
 
 		const [res1, res2] = await Promise.all([p1, p2])
 
@@ -82,16 +87,19 @@ describe('tab-guard storage', () => {
 			enabled: true,
 			tabExecutionMode: 'window',
 			autoWakeStalledTab: true,
+			cdpKeepAlive: false,
 		})
 		expect(res2).toEqual({
 			enabled: true,
 			tabExecutionMode: 'window',
 			autoWakeStalledTab: false,
+			cdpKeepAlive: true,
 		})
 		expect(stored[TAB_GUARD_STORAGE_KEY]).toEqual({
 			enabled: true,
 			tabExecutionMode: 'window',
 			autoWakeStalledTab: false,
+			cdpKeepAlive: true,
 		})
 	})
 
@@ -122,6 +130,7 @@ describe('tab-guard storage', () => {
 			enabled: true,
 			tabExecutionMode: 'foreground',
 			autoWakeStalledTab: true,
+			cdpKeepAlive: false,
 		})
 	})
 
@@ -181,9 +190,24 @@ describe('tab-guard storage', () => {
 			enabled: false,
 			tabExecutionMode: 'window',
 			autoWakeStalledTab: true,
+			cdpKeepAlive: false,
 		})
 
 		unsub()
 		expect(listeners.size).toBe(0)
+	})
+
+	it('detects chrome.debugger availability safely via isCdpDebuggerSupported', () => {
+		delete (globalThis as any).chrome
+		expect(isCdpDebuggerSupported()).toBe(false)
+
+		vi.stubGlobal('chrome', { runtime: { id: 'ext-id' } })
+		expect(isCdpDebuggerSupported()).toBe(false)
+
+		vi.stubGlobal('chrome', { runtime: { id: undefined }, debugger: {} })
+		expect(isCdpDebuggerSupported()).toBe(false)
+
+		vi.stubGlobal('chrome', { runtime: { id: 'ext-id' }, debugger: {} })
+		expect(isCdpDebuggerSupported()).toBe(true)
 	})
 })

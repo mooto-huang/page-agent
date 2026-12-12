@@ -1,6 +1,7 @@
 import { type RemotePageController, isContentScriptAllowed } from '../../agent/RemotePageController'
 import type { TabsController, TabsInitOptions } from '../../agent/TabsController'
 import {
+	CDP_KEEPALIVE_PORT_NAME,
 	DEFAULT_TAB_GUARD_CONFIG,
 	type TabGuardAction,
 	type TabGuardConfig,
@@ -163,6 +164,16 @@ export function createTabGuard(options: TabGuardRuntimeOptions = {}): TabGuardIn
 	let config: TabGuardConfig = { ...DEFAULT_TAB_GUARD_CONFIG }
 	let configRev = 0
 	const protectedTabIds = new Set<number>()
+	const cdpAttachedTabIds = new Set<number>()
+	let cdpGlobalEpoch = 0
+	const cdpTabEpochs = new Map<number, number>()
+	const cdpPendingTokens = new Map<number, symbol>()
+	let cdpUsedThisTask = false
+	let cdpCanceledThisTask = false
+	let cdpUnsupported = false
+	let cdpKeepAlivePort: chrome.runtime.Port | null = null
+	let portConnectedAt = 0
+	let portReconnectAttempts = 0
 	let useDedicatedWindow = false
 	let dedicatedWindowId: number | null = null
 	let placeholderTabId: number | null = null
@@ -171,14 +182,159 @@ export function createTabGuard(options: TabGuardRuntimeOptions = {}): TabGuardIn
 	let taskAbortController = new AbortController()
 	let cleanupPromise: Promise<void> | null = null
 
+	function isCdpActiveForConfig(cfg: TabGuardConfig): boolean {
+		return cfg.enabled && cfg.cdpKeepAlive && cfg.tabExecutionMode !== 'foreground'
+	}
+
+	function shouldUseCdp(): boolean {
+		return isCdpActiveForConfig(config) && !cdpCanceledThisTask && !cdpUnsupported
+	}
+
+	function disconnectCdpPort(): void {
+		const port = cdpKeepAlivePort
+		cdpKeepAlivePort = null
+		portConnectedAt = 0
+		portReconnectAttempts = 0
+		if (port) {
+			try {
+				port.disconnect()
+			} catch {
+				// Ignore if already disconnected or extension context invalidated.
+			}
+		}
+	}
+
+	function ensureCdpPort(isReconnect = false): void {
+		if (!isReconnect) {
+			portReconnectAttempts = 0
+		}
+		if (cdpKeepAlivePort) return
+		if (
+			typeof chrome === 'undefined' ||
+			(chrome.runtime !== undefined && !chrome.runtime.id) ||
+			typeof chrome.runtime?.connect !== 'function'
+		) {
+			return
+		}
+
+		try {
+			const port = chrome.runtime.connect({ name: CDP_KEEPALIVE_PORT_NAME })
+			cdpKeepAlivePort = port
+			portConnectedAt = Date.now()
+
+			port.onMessage?.addListener((msg: { type?: string }) => {
+				if (msg?.type === 'idle' && cdpKeepAlivePort === port) {
+					cdpAttachedTabIds.clear()
+					disconnectCdpPort()
+				}
+			})
+
+			port.onDisconnect?.addListener(() => {
+				if (chrome.runtime?.lastError) {
+					console.debug(PREFIX, 'CDP port disconnected:', chrome.runtime.lastError.message)
+				}
+				if (cdpKeepAlivePort === port) {
+					cdpKeepAlivePort = null
+				} else {
+					return
+				}
+
+				if (portConnectedAt > 0 && Date.now() - portConnectedAt > 5_000) {
+					portReconnectAttempts = 0
+				}
+
+				if (
+					shouldUseCdp() &&
+					(cdpAttachedTabIds.size > 0 || cdpPendingTokens.size > 0) &&
+					portReconnectAttempts < 3
+				) {
+					portReconnectAttempts += 1
+					ensureCdpPort(true)
+				}
+			})
+		} catch {
+			cdpKeepAlivePort = null
+		}
+	}
+
 	let unsubscribeConfig: (() => void) | null = subscribeConfig((nextConfig) => {
 		configRev += 1
 		const wasEnabled = config.enabled
+		const wasCdp = isCdpActiveForConfig(config)
+		const nowCdp = isCdpActiveForConfig(nextConfig)
 		config = nextConfig
 		if (wasEnabled && !nextConfig.enabled) {
 			void releaseAllTabs()
 		}
+		if (wasCdp && !nowCdp) {
+			void detachAllCdpTabs()
+		} else if (!wasCdp && nowCdp) {
+			cdpCanceledThisTask = false
+		}
 	})
+
+	async function ensureCdpAttached(tabId: number): Promise<void> {
+		if (!shouldUseCdp() || cdpAttachedTabIds.has(tabId)) return
+		const startGlobalEpoch = cdpGlobalEpoch
+		const startTabEpoch = cdpTabEpochs.get(tabId) ?? 0
+		const token = Symbol()
+		cdpUsedThisTask = true
+		cdpPendingTokens.set(tabId, token)
+		try {
+			const res = await sendGuardMessage('cdp_attach', { tabId })
+			if (cdpGlobalEpoch !== startGlobalEpoch || (cdpTabEpochs.get(tabId) ?? 0) !== startTabEpoch) {
+				return
+			}
+			if (res?.attached) {
+				cdpAttachedTabIds.add(tabId)
+				ensureCdpPort()
+			} else if (res?.reason === 'canceled_by_user') {
+				cdpCanceledThisTask = true
+				cdpAttachedTabIds.clear()
+				disconnectCdpPort()
+			} else if (res?.reason === 'debugger_unsupported') {
+				cdpUnsupported = true
+				cdpAttachedTabIds.clear()
+				disconnectCdpPort()
+			}
+		} catch {
+			// Best-effort CDP attach; existing timeout & wake fallback remain active.
+		} finally {
+			if (cdpPendingTokens.get(tabId) === token) {
+				cdpPendingTokens.delete(tabId)
+			}
+		}
+	}
+
+	async function detachCdpTab(tabId: number): Promise<void> {
+		cdpTabEpochs.set(tabId, (cdpTabEpochs.get(tabId) ?? 0) + 1)
+		const wasTracked = cdpAttachedTabIds.delete(tabId) || cdpPendingTokens.delete(tabId)
+		if (!wasTracked) return
+		if (cdpAttachedTabIds.size === 0 && cdpPendingTokens.size === 0) {
+			disconnectCdpPort()
+		}
+		try {
+			await sendGuardMessage('cdp_detach', { tabId })
+		} catch {
+			// Best-effort CDP detach.
+		}
+	}
+
+	async function detachAllCdpTabs(force = false): Promise<void> {
+		cdpGlobalEpoch += 1
+		cdpTabEpochs.clear()
+		cdpPendingTokens.clear()
+		cdpCanceledThisTask = false
+		disconnectCdpPort()
+		if (!force && cdpAttachedTabIds.size === 0 && !cdpUsedThisTask) return
+		cdpAttachedTabIds.clear()
+		cdpUsedThisTask = false
+		try {
+			await sendGuardMessage('cdp_detach_all')
+		} catch {
+			// Best-effort CDP detach all.
+		}
+	}
 
 	async function protectTab(tabId: number): Promise<void> {
 		if (protectedTabIds.has(tabId)) return
@@ -228,7 +384,7 @@ export function createTabGuard(options: TabGuardRuntimeOptions = {}): TabGuardIn
 	async function onTaskEnd(): Promise<void> {
 		useDedicatedWindow = false
 		dedicatedWindowId = null
-		await Promise.all([closePlaceholderTab(), releaseAllTabs()])
+		await Promise.all([closePlaceholderTab(), releaseAllTabs(), detachAllCdpTabs()])
 	}
 
 	function onAbort(): void {
@@ -309,6 +465,10 @@ export function createTabGuard(options: TabGuardRuntimeOptions = {}): TabGuardIn
 						const loaded = await loadConfig()
 						if (configRev === revBeforeLoad) {
 							config = loaded
+						}
+
+						if (isCdpActiveForConfig(config)) {
+							await detachAllCdpTabs(true)
 						}
 
 						if (!config.enabled) {
@@ -472,6 +632,9 @@ export function createTabGuard(options: TabGuardRuntimeOptions = {}): TabGuardIn
 							) {
 								await sendGuardMessage('activate_tab', { tabId, focusWindow: false })
 							}
+							if (shouldUseCdp()) {
+								await ensureCdpAttached(tabId)
+							}
 						}
 						return result
 					}
@@ -481,6 +644,7 @@ export function createTabGuard(options: TabGuardRuntimeOptions = {}): TabGuardIn
 					return async (tabId: number) => {
 						const result = await target.closeTab.call(receiver, tabId)
 						protectedTabIds.delete(tabId)
+						await detachCdpTab(tabId)
 						return result
 					}
 				}
@@ -588,6 +752,9 @@ export function createTabGuard(options: TabGuardRuntimeOptions = {}): TabGuardIn
 							? (stateRes.state as TabStateInfo | undefined)
 							: undefined
 						if (state) {
+							if (state.cdpAttached === false) {
+								cdpAttachedTabIds.delete(tabId)
+							}
 							if (!state.exists) {
 								return fail(`Tab ${tabId} no longer exists.`)
 							}
@@ -623,6 +790,14 @@ export function createTabGuard(options: TabGuardRuntimeOptions = {}): TabGuardIn
 									return fail(error instanceof Error ? error.message : String(error))
 								}
 							}
+						}
+
+						const needsCdp =
+							state != null &&
+							(!state.active || state.windowFocused === false || useDedicatedWindow)
+						if (needsCdp && shouldUseCdp()) {
+							await ensureCdpAttached(tabId)
+							signal.throwIfAborted()
 						}
 
 						const inFlight = Promise.resolve().then(() => value.apply(target, args))
