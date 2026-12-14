@@ -6,6 +6,7 @@ import {
 	DEFAULT_TAB_GUARD_CONFIG,
 	type TabExecutionMode,
 	type TabGuardConfig,
+	isCdpDebuggerSupported,
 	loadTabGuardConfig,
 	saveTabGuardConfig,
 	subscribeTabGuardConfig,
@@ -13,6 +14,7 @@ import {
 
 export function TabGuardSettings() {
 	const [config, setConfig] = useState<TabGuardConfig>(DEFAULT_TAB_GUARD_CONFIG)
+	const cdpSupported = isCdpDebuggerSupported()
 	const mountedRef = useRef(true)
 	const pendingWritesRef = useRef(0)
 
@@ -89,18 +91,40 @@ export function TabGuardSettings() {
 					</div>
 
 					{config.tabExecutionMode !== 'foreground' && (
-						<label className="flex items-center justify-between gap-2 cursor-pointer">
-							<div className="flex flex-col gap-0.5">
-								<span className="text-xs text-muted-foreground">Auto-wake frozen/stalled tab</span>
-								<span className="text-[10px] text-muted-foreground leading-tight">
-									Briefly activates tab if frozen or timed out
-								</span>
-							</div>
-							<Switch
-								checked={config.autoWakeStalledTab}
-								onCheckedChange={(autoWakeStalledTab) => updateConfig({ autoWakeStalledTab })}
-							/>
-						</label>
+						<>
+							<label className="flex items-center justify-between gap-2 cursor-pointer">
+								<div className="flex flex-col gap-0.5">
+									<span className="text-xs text-muted-foreground">
+										Auto-wake frozen/stalled tab
+									</span>
+									<span className="text-[10px] text-muted-foreground leading-tight">
+										Briefly activates tab if frozen or timed out
+									</span>
+								</div>
+								<Switch
+									checked={config.autoWakeStalledTab}
+									onCheckedChange={(autoWakeStalledTab) => updateConfig({ autoWakeStalledTab })}
+								/>
+							</label>
+
+							{cdpSupported && (
+								<label className="flex items-center justify-between gap-2 cursor-pointer">
+									<div className="flex flex-col gap-0.5">
+										<span className="text-xs text-muted-foreground">
+											CDP Keep-Alive & Focus Emulation
+										</span>
+										<span className="text-[10px] text-muted-foreground leading-tight">
+											Keeps background SPAs focused & awake via debugger (shows Chrome banner;
+											conflicts with DevTools)
+										</span>
+									</div>
+									<Switch
+										checked={config.cdpKeepAlive}
+										onCheckedChange={(cdpKeepAlive) => updateConfig({ cdpKeepAlive })}
+									/>
+								</label>
+							)}
+						</>
 					)}
 				</div>
 			)}

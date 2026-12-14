@@ -3,7 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RemotePageController } from '../../agent/RemotePageController'
 import { TabsController } from '../../agent/TabsController'
 import { createTabGuard } from './controller'
-import type { TabGuardAction, TabGuardConfig, TabStateInfo } from './storage'
+import {
+	CDP_KEEPALIVE_PORT_NAME,
+	type TabGuardAction,
+	type TabGuardConfig,
+	type TabStateInfo,
+} from './storage'
 
 interface FakeTab {
 	id: number
@@ -143,6 +148,7 @@ describe('tab-guard controller', () => {
 				enabled: true,
 				tabExecutionMode: 'background',
 				autoWakeStalledTab: true,
+				cdpKeepAlive: false,
 			}),
 			sendGuardMessage: async (action, payload) => {
 				guardCalls.push({ action, payload })
@@ -196,6 +202,7 @@ describe('tab-guard controller', () => {
 				enabled: true,
 				tabExecutionMode: 'foreground',
 				autoWakeStalledTab: true,
+				cdpKeepAlive: false,
 			}),
 			sendGuardMessage: async (action, payload) => {
 				guardCalls.push({ action, payload })
@@ -251,6 +258,7 @@ describe('tab-guard controller', () => {
 				enabled: true,
 				tabExecutionMode: 'window',
 				autoWakeStalledTab: true,
+				cdpKeepAlive: false,
 			}),
 			sendGuardMessage: async (action, payload) => {
 				guardCalls.push({ action, payload })
@@ -324,6 +332,7 @@ describe('tab-guard controller', () => {
 				enabled: true,
 				tabExecutionMode: 'window',
 				autoWakeStalledTab: true,
+				cdpKeepAlive: false,
 			}),
 			sendGuardMessage,
 		})
@@ -357,6 +366,7 @@ describe('tab-guard controller', () => {
 				enabled: true,
 				tabExecutionMode: 'window',
 				autoWakeStalledTab: true,
+				cdpKeepAlive: false,
 			}),
 			sendGuardMessage: async (action, payload) => {
 				guardCalls.push({ action, payload })
@@ -434,6 +444,7 @@ describe('tab-guard controller', () => {
 				enabled: false,
 				tabExecutionMode: 'window',
 				autoWakeStalledTab: true,
+				cdpKeepAlive: false,
 			}),
 			sendGuardMessage,
 		})
@@ -482,6 +493,7 @@ describe('tab-guard controller', () => {
 				enabled: true,
 				tabExecutionMode: 'background',
 				autoWakeStalledTab: true,
+				cdpKeepAlive: false,
 			}),
 			sendGuardMessage: async (action, payload) => {
 				guardCalls.push({ action, payload })
@@ -576,6 +588,7 @@ describe('tab-guard controller', () => {
 				enabled: true,
 				tabExecutionMode: 'background',
 				autoWakeStalledTab: true,
+				cdpKeepAlive: false,
 			}),
 			sendGuardMessage: async (action, payload) => {
 				guardCalls.push({ action, payload })
@@ -629,6 +642,7 @@ describe('tab-guard controller', () => {
 				enabled: true,
 				tabExecutionMode: 'background',
 				autoWakeStalledTab: false,
+				cdpKeepAlive: false,
 			}),
 			sendGuardMessage: async (action) => {
 				if (action === 'get_tab_state') {
@@ -689,6 +703,7 @@ describe('tab-guard controller', () => {
 				enabled: true,
 				tabExecutionMode: 'background',
 				autoWakeStalledTab: true,
+				cdpKeepAlive: false,
 			}),
 			sendGuardMessage: async (action, payload) => {
 				guardCalls.push({ action, payload })
@@ -750,6 +765,7 @@ describe('tab-guard controller', () => {
 				enabled: true,
 				tabExecutionMode: 'background',
 				autoWakeStalledTab: true,
+				cdpKeepAlive: false,
 			}),
 			sendGuardMessage: async (action) => {
 				if (action === 'get_tab_state') {
@@ -799,6 +815,7 @@ describe('tab-guard controller', () => {
 				enabled: true,
 				tabExecutionMode: 'background',
 				autoWakeStalledTab: true,
+				cdpKeepAlive: false,
 			}),
 			sendGuardMessage: async (action, payload) => {
 				guardCalls.push({ action, payload })
@@ -854,6 +871,7 @@ describe('tab-guard controller', () => {
 				enabled: true,
 				tabExecutionMode: 'background',
 				autoWakeStalledTab: true,
+				cdpKeepAlive: false,
 			}),
 			subscribeConfig: (fn) => {
 				listener = fn
@@ -877,6 +895,7 @@ describe('tab-guard controller', () => {
 			enabled: true,
 			tabExecutionMode: 'foreground',
 			autoWakeStalledTab: true,
+			cdpKeepAlive: false,
 		})
 		await tabs.switchToTab(1)
 		expect(guardCalls).toContainEqual({
@@ -889,6 +908,7 @@ describe('tab-guard controller', () => {
 			enabled: false,
 			tabExecutionMode: 'foreground',
 			autoWakeStalledTab: true,
+			cdpKeepAlive: false,
 		})
 		await new Promise((r) => setTimeout(r, 10))
 		expect(guardCalls).toContainEqual({
@@ -928,6 +948,7 @@ describe('tab-guard controller', () => {
 				enabled: true,
 				tabExecutionMode: 'background',
 				autoWakeStalledTab: false,
+				cdpKeepAlive: false,
 			}),
 			sendGuardMessage: async (action, payload) => {
 				guardCalls.push({ action, payload })
@@ -1015,6 +1036,7 @@ describe('tab-guard controller', () => {
 				enabled: true,
 				tabExecutionMode: 'background',
 				autoWakeStalledTab: true,
+				cdpKeepAlive: false,
 			}),
 			sendGuardMessage: async (action, payload) => {
 				if (action === 'set_auto_discardable') {
@@ -1095,6 +1117,7 @@ describe('tab-guard controller', () => {
 				enabled: true,
 				tabExecutionMode: 'background',
 				autoWakeStalledTab: autoWake,
+				cdpKeepAlive: false,
 			}),
 			sendGuardMessage: async (action, payload) => {
 				guardCalls.push({ action, payload })
@@ -1185,6 +1208,7 @@ describe('tab-guard controller', () => {
 				enabled: true,
 				tabExecutionMode: 'window',
 				autoWakeStalledTab: true,
+				cdpKeepAlive: false,
 			}),
 			subscribeConfig: (fn) => {
 				liveListener = fn
@@ -1246,6 +1270,7 @@ describe('tab-guard controller', () => {
 			enabled: false,
 			tabExecutionMode: 'window',
 			autoWakeStalledTab: true,
+			cdpKeepAlive: false,
 		})
 		await tabs.openNewTab('https://fallback.test')
 		expect(openWindowCount).toBe(0)
@@ -1274,6 +1299,7 @@ describe('tab-guard controller', () => {
 				enabled: true,
 				tabExecutionMode: 'background',
 				autoWakeStalledTab: true,
+				cdpKeepAlive: false,
 			}),
 			sendGuardMessage: async (action, payload) => {
 				guardCalls.push({ action, payload })
@@ -1341,6 +1367,7 @@ describe('tab-guard controller', () => {
 				enabled: true,
 				tabExecutionMode: 'background',
 				autoWakeStalledTab: true,
+				cdpKeepAlive: false,
 			}),
 			sendGuardMessage: async (action) => {
 				if (action === 'get_tab_state') {
@@ -1369,5 +1396,814 @@ describe('tab-guard controller', () => {
 		expect(res.success).toBe(false)
 		expect(res.message).toContain('no longer exists')
 		expect(Date.now() - start).toBeLessThan(1_000)
+	})
+})
+
+describe('createTabGuard CDP keep-alive integration', () => {
+	const originalChrome = globalThis.chrome
+
+	interface GuardCall {
+		action: string
+		payload?: Record<string, unknown>
+	}
+
+	afterEach(() => {
+		vi.restoreAllMocks()
+		if (originalChrome === undefined) {
+			delete (globalThis as any).chrome
+		} else {
+			vi.stubGlobal('chrome', originalChrome)
+		}
+	})
+
+	function makeRawTabs(initialTabId = 10) {
+		let nextTabId = 20
+		const rawTabs = {
+			currentTabId: null as number | null,
+			async init() {
+				this.currentTabId = initialTabId
+			},
+			async openNewTab(url: string) {
+				const tabId = nextTabId++
+				await this.switchToTab(tabId)
+				return `✅ Opened new tab ID ${tabId} with URL ${url}`
+			},
+			async switchToTab(tabId: number) {
+				this.currentTabId = tabId
+				return `✅ Switched to tab ID ${tabId}.`
+			},
+			async closeTab(tabId: number) {
+				if (this.currentTabId === tabId) {
+					this.currentTabId = initialTabId
+				}
+				return `✅ Closed tab ID ${tabId}.`
+			},
+			async syncTabs() {},
+			async waitUntilTabLoaded() {},
+			dispose() {},
+		}
+		return rawTabs
+	}
+
+	it('skips active initial tab on init, attaches on new background tab, and detaches on closeTab + onTaskEnd', async () => {
+		const guardCalls: GuardCall[] = []
+		const guard = createTabGuard({
+			loadConfig: async () => ({
+				enabled: true,
+				tabExecutionMode: 'background',
+				autoWakeStalledTab: true,
+				cdpKeepAlive: true,
+			}),
+			sendGuardMessage: async (action, payload) => {
+				guardCalls.push({ action, payload })
+				if (action === 'cdp_attach') return { success: true, attached: true }
+				if (action === 'cdp_detach') return { success: true, detached: true }
+				if (action === 'cdp_detach_all') return { success: true, detachedCount: 1 }
+				if (action === 'get_tab_state') {
+					return {
+						success: true,
+						state: {
+							exists: true,
+							active: payload?.tabId === 10,
+							frozen: false,
+							discarded: false,
+						},
+					}
+				}
+				return { success: true }
+			},
+		})
+
+		const tabs = guard.wrapTabsController(makeRawTabs(10) as any)
+		await tabs.init('cdp-task')
+
+		expect(guardCalls.filter((c) => c.action === 'cdp_attach')).toEqual([])
+
+		await tabs.openNewTab('https://erp.internal/orders')
+		expect(guardCalls).toContainEqual({ action: 'cdp_attach', payload: { tabId: 20 } })
+
+		await tabs.closeTab(20)
+		expect(guardCalls).toContainEqual({ action: 'cdp_detach', payload: { tabId: 20 } })
+
+		await guard.onTaskEnd()
+		expect(guardCalls).toContainEqual({ action: 'cdp_detach_all', payload: undefined })
+	})
+
+	it('lazily attaches CDP to initial tab once it becomes inactive during PageController RPC', async () => {
+		const guardCalls: GuardCall[] = []
+		let initialActive = true
+		const guard = createTabGuard({
+			loadConfig: async () => ({
+				enabled: true,
+				tabExecutionMode: 'background',
+				autoWakeStalledTab: true,
+				cdpKeepAlive: true,
+			}),
+			sendGuardMessage: async (action, payload) => {
+				guardCalls.push({ action, payload })
+				if (action === 'get_tab_state') {
+					return {
+						success: true,
+						state: {
+							exists: true,
+							active: initialActive,
+							frozen: false,
+							discarded: false,
+						},
+					}
+				}
+				if (action === 'cdp_attach') return { success: true, attached: true }
+				return { success: true }
+			},
+		})
+
+		const tabs = guard.wrapTabsController(makeRawTabs(10) as any)
+		await tabs.init('lazy-initial')
+		const pc = guard.wrapPageController(
+			{
+				clickElement: async () => ({ success: true, message: 'clicked' }),
+			} as any,
+			tabs as any
+		)
+
+		await pc.clickElement(0)
+		expect(guardCalls.filter((c) => c.action === 'cdp_attach')).toEqual([])
+
+		initialActive = false
+		await pc.clickElement(1)
+		expect(guardCalls).toContainEqual({ action: 'cdp_attach', payload: { tabId: 10 } })
+	})
+
+	it('does not attach CDP when tabExecutionMode is foreground', async () => {
+		const guardCalls: GuardCall[] = []
+		const guard = createTabGuard({
+			loadConfig: async () => ({
+				enabled: true,
+				tabExecutionMode: 'foreground',
+				autoWakeStalledTab: true,
+				cdpKeepAlive: true,
+			}),
+			sendGuardMessage: async (action, payload) => {
+				guardCalls.push({ action, payload })
+				if (action === 'get_tab_state') {
+					return {
+						success: true,
+						state: { exists: true, active: false, frozen: false, discarded: false },
+					}
+				}
+				return { success: true }
+			},
+		})
+
+		const tabs = guard.wrapTabsController(makeRawTabs(10) as any)
+		await tabs.init('fg-task')
+		await tabs.openNewTab('https://example.com')
+
+		const pc = guard.wrapPageController(
+			{
+				clickElement: async () => ({ success: true, message: 'clicked' }),
+			} as any,
+			tabs as any
+		)
+		await pc.clickElement(0)
+
+		expect(guardCalls.filter((c) => c.action === 'cdp_attach')).toEqual([])
+	})
+
+	it('trips per-task circuit breaker on canceled_by_user, keeps soft-timeout wake fallback, and resets on onTaskEnd', async () => {
+		const guardCalls: GuardCall[] = []
+		let attachAttempt = 0
+		const guard = createTabGuard({
+			softTimeoutMs: 40,
+			hardTimeoutMs: 500,
+			loadConfig: async () => ({
+				enabled: true,
+				tabExecutionMode: 'background',
+				autoWakeStalledTab: true,
+				cdpKeepAlive: true,
+			}),
+			sendGuardMessage: async (action, payload) => {
+				guardCalls.push({ action, payload })
+				if (action === 'cdp_attach') {
+					attachAttempt++
+					if (attachAttempt === 1) {
+						return {
+							success: true,
+							attached: false,
+							skipped: true,
+							reason: 'canceled_by_user',
+						}
+					}
+					return { success: true, attached: true }
+				}
+				if (action === 'get_tab_state') {
+					return {
+						success: true,
+						state: { exists: true, active: false, frozen: false, discarded: false },
+					}
+				}
+				return { success: true }
+			},
+		})
+
+		const tabs = guard.wrapTabsController(makeRawTabs(10) as any)
+		await tabs.init('cancel-task')
+		await tabs.openNewTab('https://erp.internal/1')
+		await tabs.openNewTab('https://erp.internal/2')
+
+		expect(guardCalls.filter((c) => c.action === 'cdp_attach')).toHaveLength(1)
+
+		let resolveClick!: (value: { success: boolean; message: string }) => void
+		const pc = guard.wrapPageController(
+			{
+				clickElement: () =>
+					new Promise((resolve) => {
+						resolveClick = resolve
+					}),
+			} as any,
+			tabs as any
+		)
+
+		const pendingClick = pc.clickElement(0)
+		await new Promise((r) => setTimeout(r, 70))
+		expect(guardCalls).toContainEqual({
+			action: 'activate_tab',
+			payload: { tabId: 21, focusWindow: 'if-minimized' },
+		})
+
+		resolveClick({ success: true, message: 'woken and clicked' })
+		await expect(pendingClick).resolves.toEqual({ success: true, message: 'woken and clicked' })
+		expect(guardCalls.filter((c) => c.action === 'cdp_attach')).toHaveLength(1)
+
+		await guard.onTaskEnd()
+		await tabs.init('next-task')
+		await tabs.openNewTab('https://erp.internal/3')
+
+		expect(guardCalls.filter((c) => c.action === 'cdp_attach')).toHaveLength(2)
+		expect(guardCalls).toContainEqual({ action: 'cdp_attach', payload: { tabId: 22 } })
+	})
+
+	it('detaches all CDP sessions when live config disables cdpKeepAlive or switches to foreground', async () => {
+		let listener: ((cfg: any) => void) | undefined
+		const guardCalls: GuardCall[] = []
+		const guard = createTabGuard({
+			loadConfig: async () => ({
+				enabled: true,
+				tabExecutionMode: 'background',
+				autoWakeStalledTab: true,
+				cdpKeepAlive: true,
+			}),
+			subscribeConfig: (fn) => {
+				listener = fn
+				return () => {}
+			},
+			sendGuardMessage: async (action, payload) => {
+				guardCalls.push({ action, payload })
+				if (action === 'cdp_attach') return { success: true, attached: true }
+				if (action === 'cdp_detach_all') return { success: true, detachedCount: 1 }
+				return { success: true }
+			},
+		})
+
+		const tabs = guard.wrapTabsController(makeRawTabs(10) as any)
+		await tabs.init('live-config')
+		expect(guardCalls.filter((c) => c.action === 'cdp_detach_all')).toHaveLength(1)
+
+		await tabs.openNewTab('https://erp.internal/live')
+		expect(guardCalls).toContainEqual({ action: 'cdp_attach', payload: { tabId: 20 } })
+
+		listener!({
+			enabled: true,
+			tabExecutionMode: 'background',
+			autoWakeStalledTab: true,
+			cdpKeepAlive: false,
+		})
+		await new Promise((r) => setTimeout(r, 10))
+		expect(guardCalls.filter((c) => c.action === 'cdp_detach_all')).toHaveLength(2)
+
+		listener!({
+			enabled: true,
+			tabExecutionMode: 'background',
+			autoWakeStalledTab: true,
+			cdpKeepAlive: true,
+		})
+		await tabs.openNewTab('https://erp.internal/live-2')
+		expect(guardCalls).toContainEqual({ action: 'cdp_attach', payload: { tabId: 21 } })
+
+		listener!({
+			enabled: true,
+			tabExecutionMode: 'foreground',
+			autoWakeStalledTab: true,
+			cdpKeepAlive: true,
+		})
+		await new Promise((r) => setTimeout(r, 10))
+		expect(guardCalls.filter((c) => c.action === 'cdp_detach_all')).toHaveLength(3)
+	})
+
+	it('attaches CDP when an active tab loses window focus or runs in dedicated window mode', async () => {
+		const guardCalls: GuardCall[] = []
+		let windowFocused = true
+		const guard = createTabGuard({
+			loadConfig: async () => ({
+				enabled: true,
+				tabExecutionMode: 'background',
+				autoWakeStalledTab: true,
+				cdpKeepAlive: true,
+			}),
+			sendGuardMessage: async (action, payload) => {
+				guardCalls.push({ action, payload })
+				if (action === 'get_tab_state') {
+					return {
+						success: true,
+						state: {
+							exists: true,
+							active: true,
+							windowFocused,
+							frozen: false,
+							discarded: false,
+						},
+					}
+				}
+				if (action === 'cdp_attach') return { success: true, attached: true }
+				return { success: true }
+			},
+		})
+
+		const tabs = guard.wrapTabsController(makeRawTabs(10) as any)
+		await tabs.init('blur-task')
+		const pc = guard.wrapPageController(
+			{
+				clickElement: async () => ({ success: true, message: 'clicked' }),
+			} as any,
+			tabs as any
+		)
+
+		await pc.clickElement(0)
+		expect(guardCalls.filter((c) => c.action === 'cdp_attach')).toEqual([])
+
+		windowFocused = false
+		await pc.clickElement(1)
+		expect(guardCalls).toContainEqual({ action: 'cdp_attach', payload: { tabId: 10 } })
+
+		// Dedicated window mode attaches lazily on RPC even if tab is active within its own window
+		const winCalls: GuardCall[] = []
+		let winAttachAttempts = 0
+		const winGuard = createTabGuard({
+			loadConfig: async () => ({
+				enabled: true,
+				tabExecutionMode: 'window',
+				autoWakeStalledTab: true,
+				cdpKeepAlive: true,
+			}),
+			sendGuardMessage: async (action, payload) => {
+				winCalls.push({ action, payload })
+				if (action === 'open_new_window') {
+					return { success: true, windowId: 500, tabId: 99 }
+				}
+				if (action === 'cdp_attach') {
+					winAttachAttempts++
+					if (winAttachAttempts === 1) {
+						return {
+							success: true,
+							attached: false,
+							skipped: true,
+							reason: 'url_not_debuggable',
+						}
+					}
+					return { success: true, attached: true }
+				}
+				if (action === 'get_tab_state') {
+					return {
+						success: true,
+						state: {
+							exists: true,
+							active: true,
+							windowFocused: true,
+							frozen: false,
+							discarded: false,
+							cdpAttached: false,
+						},
+					}
+				}
+				return { success: true }
+			},
+		})
+
+		const winTabs = winGuard.wrapTabsController(makeRawTabs(10) as any)
+		await winTabs.init('window-cdp')
+		await winTabs.openNewTab('https://erp.internal/win')
+		const winPc = winGuard.wrapPageController(
+			{
+				clickElement: async () => ({ success: true, message: 'clicked' }),
+			} as any,
+			winTabs as any
+		)
+		await winPc.clickElement(0)
+		expect(winCalls.filter((c) => c.action === 'cdp_attach')).toEqual([
+			{ action: 'cdp_attach', payload: { tabId: 20 } },
+			{ action: 'cdp_attach', payload: { tabId: 20 } },
+		])
+	})
+
+	it('reconciles stale cdpAttachedTabIds cache and re-attaches when get_tab_state reports cdpAttached: false', async () => {
+		const guardCalls: GuardCall[] = []
+		let swAttached = true
+		const guard = createTabGuard({
+			loadConfig: async () => ({
+				enabled: true,
+				tabExecutionMode: 'background',
+				autoWakeStalledTab: true,
+				cdpKeepAlive: true,
+			}),
+			sendGuardMessage: async (action, payload) => {
+				guardCalls.push({ action, payload })
+				if (action === 'cdp_attach') return { success: true, attached: true }
+				if (action === 'get_tab_state') {
+					return {
+						success: true,
+						state: {
+							exists: true,
+							active: false,
+							frozen: false,
+							discarded: false,
+							cdpAttached: swAttached,
+						},
+					}
+				}
+				return { success: true }
+			},
+		})
+
+		const tabs = guard.wrapTabsController(makeRawTabs(10) as any)
+		await tabs.init('reconcile-task')
+		await tabs.openNewTab('https://erp.internal/reconcile')
+		expect(guardCalls.filter((c) => c.action === 'cdp_attach')).toHaveLength(1)
+
+		const pc = guard.wrapPageController(
+			{
+				clickElement: async () => ({ success: true, message: 'clicked' }),
+			} as any,
+			tabs as any
+		)
+
+		await pc.clickElement(0)
+		expect(guardCalls.filter((c) => c.action === 'cdp_attach')).toHaveLength(1)
+
+		swAttached = false
+		await pc.clickElement(1)
+		expect(guardCalls.filter((c) => c.action === 'cdp_attach')).toHaveLength(2)
+	})
+
+	it('short-circuits further cdp_attach calls after debugger_unsupported', async () => {
+		const guardCalls: GuardCall[] = []
+		const guard = createTabGuard({
+			loadConfig: async () => ({
+				enabled: true,
+				tabExecutionMode: 'background',
+				autoWakeStalledTab: true,
+				cdpKeepAlive: true,
+			}),
+			sendGuardMessage: async (action, payload) => {
+				guardCalls.push({ action, payload })
+				if (action === 'cdp_attach') {
+					return {
+						success: false,
+						attached: false,
+						skipped: true,
+						reason: 'debugger_unsupported',
+					}
+				}
+				if (action === 'get_tab_state') {
+					return {
+						success: true,
+						state: {
+							exists: true,
+							active: false,
+							frozen: false,
+							discarded: false,
+							cdpAttached: false,
+						},
+					}
+				}
+				return { success: true }
+			},
+		})
+
+		const tabs = guard.wrapTabsController(makeRawTabs(10) as any)
+		await tabs.init('unsupported-task')
+		await tabs.openNewTab('https://erp.internal/1')
+		await tabs.openNewTab('https://erp.internal/2')
+
+		const pc = guard.wrapPageController(
+			{
+				clickElement: async () => ({ success: true, message: 'clicked' }),
+			} as any,
+			tabs as any
+		)
+		await pc.clickElement(0)
+
+		expect(guardCalls.filter((c) => c.action === 'cdp_attach')).toHaveLength(1)
+	})
+
+	it('aborts cleanly before invoking PageController method when onAbort fires during ensureCdpAttached', async () => {
+		let resolveAttach!: (val: { success: boolean; attached: boolean }) => void
+		const clickSpy = vi.fn(async () => ({ success: true, message: 'should not run' }))
+		const guard = createTabGuard({
+			loadConfig: async () => ({
+				enabled: true,
+				tabExecutionMode: 'background',
+				autoWakeStalledTab: true,
+				cdpKeepAlive: true,
+			}),
+			sendGuardMessage: async (action) => {
+				if (action === 'get_tab_state') {
+					return {
+						success: true,
+						state: {
+							exists: true,
+							active: false,
+							frozen: false,
+							discarded: false,
+							cdpAttached: false,
+						},
+					}
+				}
+				if (action === 'cdp_attach') {
+					return new Promise((resolve) => {
+						resolveAttach = resolve
+					})
+				}
+				return { success: true }
+			},
+		})
+
+		const tabs = guard.wrapTabsController(makeRawTabs(10) as any)
+		await tabs.init('abort-attach')
+		const pc = guard.wrapPageController({ clickElement: clickSpy } as any, tabs as any)
+
+		const pending = pc.clickElement(0)
+		await new Promise((r) => setTimeout(r, 15))
+		guard.onAbort()
+		resolveAttach({ success: true, attached: true })
+
+		await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+		expect(clickSpy).not.toHaveBeenCalled()
+	})
+
+	it('isolates per-tab attach epochs when another tab closes mid-attach and detaches in-flight closed tab', async () => {
+		const guardCalls: GuardCall[] = []
+		const resolvers = new Map<number, (val: { success: boolean; attached: boolean }) => void>()
+		const guard = createTabGuard({
+			loadConfig: async () => ({
+				enabled: true,
+				tabExecutionMode: 'background',
+				autoWakeStalledTab: true,
+				cdpKeepAlive: true,
+			}),
+			sendGuardMessage: async (action, payload) => {
+				guardCalls.push({ action, payload })
+				if (action === 'cdp_attach') {
+					return new Promise((resolve) => {
+						resolvers.set(payload.tabId, resolve)
+					})
+				}
+				return { success: true }
+			},
+		})
+
+		const tabs = guard.wrapTabsController(makeRawTabs(10) as any)
+		await tabs.init('epoch-isolation')
+
+		const sw20 = tabs.switchToTab(20)
+		const sw21 = tabs.switchToTab(21)
+		await new Promise((r) => setTimeout(r, 10))
+
+		await tabs.closeTab(20)
+		expect(guardCalls).toContainEqual({ action: 'cdp_detach', payload: { tabId: 20 } })
+
+		resolvers.get(20)!({ success: true, attached: true })
+		resolvers.get(21)!({ success: true, attached: true })
+		await Promise.all([sw20, sw21])
+
+		// Stale tab 20 attach must not pollute cdpAttachedTabIds
+		await tabs.closeTab(20)
+		expect(
+			guardCalls.filter((c) => c.action === 'cdp_detach' && c.payload?.tabId === 20)
+		).toHaveLength(1)
+
+		// Unrelated tab 21 attach must succeed and still be tracked for closeTab(21)
+		await tabs.closeTab(21)
+		expect(
+			guardCalls.filter((c) => c.action === 'cdp_detach' && c.payload?.tabId === 21)
+		).toHaveLength(1)
+	})
+
+	it('connects runtime.Port on attach, caps rapid reconnects, and disconnects on onTaskEnd', async () => {
+		const ports: {
+			disconnect: ReturnType<typeof vi.fn>
+			triggerDisconnect: () => void
+		}[] = []
+		const connectMock = vi.fn(() => {
+			const disconnectListeners = new Set<() => void>()
+			const port = {
+				name: CDP_KEEPALIVE_PORT_NAME,
+				disconnect: vi.fn(),
+				onDisconnect: {
+					addListener: vi.fn((fn: () => void) => disconnectListeners.add(fn)),
+				},
+				triggerDisconnect: () => {
+					for (const fn of [...disconnectListeners]) fn()
+				},
+			}
+			ports.push(port)
+			return port
+		})
+
+		vi.stubGlobal('chrome', {
+			runtime: {
+				id: 'ext-id',
+				lastError: undefined,
+				connect: connectMock,
+			},
+		})
+
+		const guard = createTabGuard({
+			loadConfig: async () => ({
+				enabled: true,
+				tabExecutionMode: 'background',
+				autoWakeStalledTab: true,
+				cdpKeepAlive: true,
+			}),
+			sendGuardMessage: async (action) => {
+				if (action === 'cdp_attach') return { success: true, attached: true }
+				return { success: true }
+			},
+		})
+
+		const tabs = guard.wrapTabsController(makeRawTabs(10) as any)
+		await tabs.init('port-task')
+		await tabs.openNewTab('https://erp.internal/port')
+
+		expect(connectMock).toHaveBeenCalledTimes(1)
+		expect(connectMock).toHaveBeenCalledWith({ name: CDP_KEEPALIVE_PORT_NAME })
+
+		// 1st unexpected disconnect triggers reconnect (#2 total)
+		ports[0].triggerDisconnect()
+		expect(connectMock).toHaveBeenCalledTimes(2)
+
+		// Explicit onTaskEnd disconnects cleanly without reconnecting
+		await guard.onTaskEnd()
+		expect(ports[1].disconnect).toHaveBeenCalledTimes(1)
+		ports[1].triggerDisconnect()
+		expect(connectMock).toHaveBeenCalledTimes(2)
+
+		// Next task resets reconnect counter and caps rapid disconnects at 3 reconnects (1 + 3 = 4)
+		connectMock.mockClear()
+		ports.length = 0
+		await tabs.init('port-cap-task')
+		await tabs.openNewTab('https://erp.internal/port-cap')
+		expect(connectMock).toHaveBeenCalledTimes(1)
+
+		ports[0].triggerDisconnect()
+		ports[1].triggerDisconnect()
+		ports[2].triggerDisconnect()
+		ports[3].triggerDisconnect()
+		expect(connectMock).toHaveBeenCalledTimes(4)
+	})
+
+	it('forces cdp_detach_all on init only when CDP is active for the loaded config', async () => {
+		const runInit = async (cfg: TabGuardConfig) => {
+			const guardCalls: GuardCall[] = []
+			const guard = createTabGuard({
+				loadConfig: async () => cfg,
+				sendGuardMessage: async (action, payload) => {
+					guardCalls.push({ action, payload })
+					return { success: true }
+				},
+			})
+			const tabs = guard.wrapTabsController(makeRawTabs(10) as any)
+			await tabs.init('fresh-init')
+			return guardCalls.filter((c) => c.action === 'cdp_detach_all').length
+		}
+
+		expect(
+			await runInit({
+				enabled: true,
+				tabExecutionMode: 'background',
+				autoWakeStalledTab: true,
+				cdpKeepAlive: true,
+			})
+		).toBe(1)
+
+		expect(
+			await runInit({
+				enabled: true,
+				tabExecutionMode: 'window',
+				autoWakeStalledTab: true,
+				cdpKeepAlive: true,
+			})
+		).toBe(1)
+
+		expect(
+			await runInit({
+				enabled: true,
+				tabExecutionMode: 'background',
+				autoWakeStalledTab: true,
+				cdpKeepAlive: false,
+			})
+		).toBe(0)
+
+		expect(
+			await runInit({
+				enabled: true,
+				tabExecutionMode: 'foreground',
+				autoWakeStalledTab: true,
+				cdpKeepAlive: true,
+			})
+		).toBe(0)
+	})
+
+	it('clears cache on port idle without reconnecting and resets reconnect attempts on next attach', async () => {
+		const ports: {
+			disconnect: ReturnType<typeof vi.fn>
+			triggerMessage: (msg: unknown) => void
+			triggerDisconnect: () => void
+		}[] = []
+		const connectMock = vi.fn(() => {
+			const messageListeners = new Set<(msg: unknown) => void>()
+			const disconnectListeners = new Set<() => void>()
+			const port = {
+				name: CDP_KEEPALIVE_PORT_NAME,
+				disconnect: vi.fn(),
+				onMessage: {
+					addListener: vi.fn((fn: (msg: unknown) => void) => messageListeners.add(fn)),
+				},
+				onDisconnect: {
+					addListener: vi.fn((fn: () => void) => disconnectListeners.add(fn)),
+				},
+				triggerMessage: (msg: unknown) => {
+					for (const fn of [...messageListeners]) fn(msg)
+				},
+				triggerDisconnect: () => {
+					for (const fn of [...disconnectListeners]) fn()
+				},
+			}
+			ports.push(port)
+			return port
+		})
+
+		vi.stubGlobal('chrome', {
+			runtime: {
+				id: 'ext-id',
+				lastError: undefined,
+				connect: connectMock,
+			},
+		})
+
+		let attachCount = 0
+		const guard = createTabGuard({
+			loadConfig: async () => ({
+				enabled: true,
+				tabExecutionMode: 'background',
+				autoWakeStalledTab: true,
+				cdpKeepAlive: true,
+			}),
+			sendGuardMessage: async (action) => {
+				if (action === 'cdp_attach') {
+					attachCount++
+					return { success: true, attached: true }
+				}
+				return { success: true }
+			},
+		})
+
+		const tabs = guard.wrapTabsController(makeRawTabs(10) as any)
+		await tabs.init('idle-port-task')
+		await tabs.openNewTab('https://erp.internal/idle-1')
+		expect(attachCount).toBe(1)
+		expect(connectMock).toHaveBeenCalledTimes(1)
+
+		// Consume 2 of 3 rapid reconnect attempts
+		ports[0].triggerDisconnect()
+		ports[1].triggerDisconnect()
+		expect(connectMock).toHaveBeenCalledTimes(3)
+
+		// SW idle signal clears cdpAttachedTabIds and disconnects without reconnect loop
+		ports[2].triggerMessage({ type: 'idle' })
+		ports[2].triggerDisconnect()
+		expect(ports[2].disconnect).toHaveBeenCalledTimes(1)
+		expect(connectMock).toHaveBeenCalledTimes(3)
+
+		// Same tab 20 re-attaches cleanly (cache cleared) and opens fresh port with attempts reset
+		await tabs.switchToTab(20)
+		expect(attachCount).toBe(2)
+		expect(connectMock).toHaveBeenCalledTimes(4)
+
+		// Fresh reconnect budget of 3 attempts is available again (4 + 3 = 7 total)
+		ports[3].triggerDisconnect()
+		ports[4].triggerDisconnect()
+		ports[5].triggerDisconnect()
+		ports[6].triggerDisconnect()
+		expect(connectMock).toHaveBeenCalledTimes(7)
 	})
 })
