@@ -1,0 +1,814 @@
+<!doctype html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>系统 B · ERP 产品结算录入中心</title>
+		<link rel="stylesheet" href="./styles.css" />
+	</head>
+	<body>
+		<div class="container">
+			<header class="page-header">
+				<div class="page-title-group">
+					<h1>系统 B · ERP 产品结算录入中心</h1>
+					<p>支持产品搜索、详情录入、失焦敏感下拉与可配置后台挂起诱发条件</p>
+				</div>
+			</header>
+
+			<section class="card">
+				<div class="toolbar">
+					<label class="inline-control">
+						<input id="opt-strict-focus" type="checkbox" />
+						<span>严格焦点模式（失焦关闭下拉并拦截提交）</span>
+					</label>
+
+					<div class="toolbar-group">
+						<label for="opt-async-delay">异步接口延迟</label>
+						<select id="opt-async-delay">
+							<option value="0">0ms</option>
+							<option value="600">600ms</option>
+							<option value="1500">1500ms</option>
+						</select>
+					</div>
+
+					<label class="inline-control">
+						<input id="opt-raf-submit" type="checkbox" />
+						<span>提交前等待 rAF 动画帧</span>
+					</label>
+
+					<label class="inline-control">
+						<input id="opt-hard-nav" type="checkbox" />
+						<span>跨页硬跳转模式（测试导航后重注 CDP）</span>
+					</label>
+				</div>
+
+				<details style="margin-top: 10px">
+					<summary>调试故障注入</summary>
+					<div style="margin-top: 8px">
+						<button id="btn-trigger-alert" type="button" class="btn btn-sm btn-danger">
+							触发原生 alert 弹窗
+						</button>
+						<span class="muted" style="margin-left: 8px">
+							用于验证后台页签存在阻塞型原生弹窗时 CDP 2 秒命令超时保护不会挂死扩展
+						</span>
+					</div>
+				</details>
+			</section>
+
+			<div id="global-alert" class="alert-banner hidden" role="alert"></div>
+
+			<section id="view-search" class="card">
+				<div class="toolbar" style="margin-bottom: 14px">
+					<input
+						id="search-input"
+						type="text"
+						placeholder="输入产品名称或 SKU 搜索"
+						style="width: 320px"
+					/>
+					<button id="btn-search" type="button" class="btn btn-primary">搜索</button>
+					<button id="btn-search-reset" type="button" class="btn">重置</button>
+					<span id="search-loading" class="muted hidden">正在异步查询产品库...</span>
+				</div>
+
+				<div class="table-wrap">
+					<table>
+						<thead>
+							<tr>
+								<th>SKU</th>
+								<th>产品名称</th>
+								<th>分类</th>
+								<th>参考单价</th>
+								<th>已录入</th>
+								<th>操作</th>
+							</tr>
+						</thead>
+						<tbody id="catalog-tbody"></tbody>
+					</table>
+				</div>
+
+				<div class="pagination">
+					<span id="catalog-summary">共 0 个产品</span>
+					<div class="pagination-buttons">
+						<button id="btn-cat-prev" type="button" class="btn btn-sm">上一页</button>
+						<button id="btn-cat-next" type="button" class="btn btn-sm">下一页</button>
+					</div>
+				</div>
+			</section>
+
+			<section id="view-search-history" class="card">
+				<div class="toolbar" style="margin-bottom: 10px">
+					<strong id="recent-submissions-title">最近录入记录（总计 0 条）</strong>
+				</div>
+				<div class="table-wrap">
+					<table>
+						<thead>
+							<tr>
+								<th>SKU</th>
+								<th>产品名称</th>
+								<th>数量</th>
+								<th>价格</th>
+								<th>收款方ID</th>
+								<th>收款方名称</th>
+								<th>操作</th>
+							</tr>
+						</thead>
+						<tbody id="recent-tbody"></tbody>
+					</table>
+				</div>
+			</section>
+
+			<section id="view-entry" class="card" style="display: none">
+				<div class="toolbar" style="margin-bottom: 14px">
+					<button id="btn-back-search" type="button" class="btn">返回产品搜索</button>
+					<span id="entry-view-mode" class="muted"></span>
+				</div>
+
+				<div class="product-banner">
+					<div>
+						<div class="muted">当前录入产品名称</div>
+						<strong id="entry-product-name" style="font-size: 16px">-</strong>
+					</div>
+					<div>
+						<div class="muted">SKU</div>
+						<span id="entry-product-sku" class="mono">-</span>
+					</div>
+					<div>
+						<div class="muted">分类</div>
+						<span id="entry-product-category">-</span>
+					</div>
+				</div>
+
+				<div id="entry-alert" class="alert-banner hidden" role="alert"></div>
+
+				<form id="entry-form">
+					<div class="form-grid">
+						<div class="form-field">
+							<label for="entry-quantity">数量</label>
+							<input
+								id="entry-quantity"
+								type="number"
+								min="1"
+								step="1"
+								required
+								placeholder="输入采购数量"
+							/>
+						</div>
+
+						<div class="form-field">
+							<label for="entry-price">价格</label>
+							<input
+								id="entry-price"
+								type="number"
+								min="0.01"
+								step="0.01"
+								required
+								placeholder="输入结算单价（如 342.00）"
+							/>
+						</div>
+
+						<div class="form-field">
+							<label for="entry-payee-id">收款方ID</label>
+							<input id="entry-payee-id" type="text" required placeholder="例如 PAY-8001" />
+							<span id="payee-id-hint" class="hint">失焦后触发异步格式校验</span>
+						</div>
+
+						<div class="form-field payee-combobox" id="payee-combobox">
+							<label for="entry-payee-name">收款方名称</label>
+							<input
+								id="entry-payee-name"
+								type="text"
+								autocomplete="off"
+								required
+								placeholder="点击展开或输入公司名称检索"
+							/>
+							<div
+								id="payee-dropdown"
+								class="payee-dropdown hidden"
+								role="listbox"
+								aria-label="收款方名称候选列表"
+							></div>
+							<span id="payee-name-hint" class="hint">
+								开启严格焦点模式时，标签页失焦会自动收起下拉面板
+							</span>
+						</div>
+					</div>
+
+					<div class="toolbar" style="margin-top: 20px">
+						<button id="btn-submit-entry" type="submit" class="btn btn-primary">提交录入</button>
+						<span id="submit-loading" class="muted hidden">正在校验并提交录入...</span>
+					</div>
+				</form>
+			</section>
+		</div>
+
+		<div id="toast" class="toast hidden"></div>
+
+		<script src="./shared.js"></script>
+		<script>
+			;(function () {
+				'use strict'
+
+				const Erp = window.ErpStress
+				const PAGE_SIZE = 10
+				Erp.mountHealthProbe('Page B')
+
+				let currentKeyword = ''
+				let catalogPage = 1
+				let searchSeq = 0
+				let activeSku = ''
+				let confirmedPayeeName = ''
+				let isSubmitting = false
+				let blurCheckSeq = 0
+
+				const optStrictFocus = document.getElementById('opt-strict-focus')
+				const optAsyncDelay = document.getElementById('opt-async-delay')
+				const optRafSubmit = document.getElementById('opt-raf-submit')
+				const optHardNav = document.getElementById('opt-hard-nav')
+				const btnTriggerAlert = document.getElementById('btn-trigger-alert')
+
+				const viewSearch = document.getElementById('view-search')
+				const viewSearchHistory = document.getElementById('view-search-history')
+				const viewEntry = document.getElementById('view-entry')
+				const globalAlert = document.getElementById('global-alert')
+				const entryAlert = document.getElementById('entry-alert')
+
+				const searchInput = document.getElementById('search-input')
+				const btnSearch = document.getElementById('btn-search')
+				const btnSearchReset = document.getElementById('btn-search-reset')
+				const searchLoading = document.getElementById('search-loading')
+				const catalogTbody = document.getElementById('catalog-tbody')
+				const catalogSummary = document.getElementById('catalog-summary')
+				const btnCatPrev = document.getElementById('btn-cat-prev')
+				const btnCatNext = document.getElementById('btn-cat-next')
+				const recentTitle = document.getElementById('recent-submissions-title')
+				const recentTbody = document.getElementById('recent-tbody')
+
+				const btnBackSearch = document.getElementById('btn-back-search')
+				const entryViewMode = document.getElementById('entry-view-mode')
+				const entryProductName = document.getElementById('entry-product-name')
+				const entryProductSku = document.getElementById('entry-product-sku')
+				const entryProductCategory = document.getElementById('entry-product-category')
+				const entryForm = document.getElementById('entry-form')
+				const entryQuantity = document.getElementById('entry-quantity')
+				const entryPrice = document.getElementById('entry-price')
+				const entryPayeeId = document.getElementById('entry-payee-id')
+				const payeeIdHint = document.getElementById('payee-id-hint')
+				const entryPayeeName = document.getElementById('entry-payee-name')
+				const payeeCombobox = document.getElementById('payee-combobox')
+				const payeeDropdown = document.getElementById('payee-dropdown')
+				const payeeNameHint = document.getElementById('payee-name-hint')
+				const btnSubmitEntry = document.getElementById('btn-submit-entry')
+				const submitLoading = document.getElementById('submit-loading')
+				const toastEl = document.getElementById('toast')
+
+				let toastTimer = null
+				function showToast(msg) {
+					toastEl.textContent = msg
+					toastEl.classList.remove('hidden')
+					if (toastTimer) clearTimeout(toastTimer)
+					toastTimer = setTimeout(() => {
+						toastEl.classList.add('hidden')
+					}, 2500)
+				}
+
+				function setBanner(el, type, message) {
+					if (!message) {
+						el.className = 'alert-banner hidden'
+						el.textContent = ''
+						return
+					}
+					el.className = `alert-banner ${type}`
+					el.textContent = message
+				}
+
+				function syncSettingsControls() {
+					const s = Erp.loadSettings()
+					optStrictFocus.checked = s.strictFocus
+					optAsyncDelay.value = String(s.asyncDelayMs)
+					optRafSubmit.checked = s.rafSubmit
+					optHardNav.checked = s.hardNavigation
+				}
+
+				function getSubmissionCountBySku() {
+					const counts = new Map()
+					for (const sub of Erp.loadSubmissions()) {
+						if (!sub || !sub.sku) continue
+						counts.set(sub.sku, (counts.get(sub.sku) || 0) + 1)
+					}
+					return counts
+				}
+
+				function parseRoute() {
+					const params = new URLSearchParams(window.location.search)
+					if (params.get('view') === 'entry' && params.get('sku')) {
+						return { view: 'entry', sku: params.get('sku') }
+					}
+					const hash = window.location.hash || ''
+					if (hash.startsWith('#/entry')) {
+						const qIndex = hash.indexOf('?')
+						const hashParams = new URLSearchParams(qIndex >= 0 ? hash.slice(qIndex + 1) : '')
+						if (hashParams.get('sku')) {
+							return { view: 'entry', sku: hashParams.get('sku') }
+						}
+					}
+					return { view: 'search', sku: '' }
+				}
+
+				function renderCatalog() {
+					const kw = currentKeyword.trim().toLowerCase()
+					const matchedProducts = kw
+						? Erp.CATALOG_60.filter(
+								(item) =>
+									item.productName.toLowerCase().includes(kw) || item.sku.toLowerCase().includes(kw)
+							)
+						: Erp.CATALOG_60
+
+					const totalPages = Math.max(1, Math.ceil(matchedProducts.length / PAGE_SIZE))
+					if (catalogPage > totalPages) catalogPage = totalPages
+					if (catalogPage < 1) catalogPage = 1
+
+					const startIdx = (catalogPage - 1) * PAGE_SIZE
+					const slice = matchedProducts.slice(startIdx, startIdx + PAGE_SIZE)
+					const subCounts = getSubmissionCountBySku()
+
+					catalogSummary.textContent = `共 ${matchedProducts.length} 个产品 · 第 ${catalogPage} / ${totalPages} 页`
+					btnCatPrev.disabled = catalogPage <= 1
+					btnCatNext.disabled = catalogPage >= totalPages
+
+					catalogTbody.textContent = ''
+					if (slice.length === 0) {
+						const tr = document.createElement('tr')
+						const td = document.createElement('td')
+						td.colSpan = 6
+						td.className = 'muted'
+						td.style.textAlign = 'center'
+						td.textContent = '未找到匹配产品，请调整搜索关键词'
+						tr.appendChild(td)
+						catalogTbody.appendChild(tr)
+						return
+					}
+
+					for (const item of slice) {
+						const tr = document.createElement('tr')
+
+						const tdSku = document.createElement('td')
+						tdSku.className = 'mono'
+						tdSku.textContent = item.sku
+
+						const tdName = document.createElement('td')
+						tdName.textContent = item.productName
+
+						const tdCat = document.createElement('td')
+						tdCat.textContent = item.category
+
+						const tdPrice = document.createElement('td')
+						tdPrice.className = 'mono'
+						tdPrice.textContent = item.referencePrice
+
+						const count = subCounts.get(item.sku) || 0
+						const tdCount = document.createElement('td')
+						const badge = document.createElement('span')
+						badge.className = count > 0 ? 'badge badge-matched' : 'badge badge-pending'
+						badge.textContent = count > 0 ? `已录 ${count} 次` : '未录入'
+						tdCount.appendChild(badge)
+
+						const tdAct = document.createElement('td')
+						const btn = document.createElement('button')
+						btn.type = 'button'
+						btn.className = 'btn btn-sm btn-primary'
+						btn.textContent = '信息录入'
+						btn.addEventListener('click', () => {
+							void openEntryForSku(item.sku)
+						})
+						tdAct.appendChild(btn)
+
+						tr.appendChild(tdSku)
+						tr.appendChild(tdName)
+						tr.appendChild(tdCat)
+						tr.appendChild(tdPrice)
+						tr.appendChild(tdCount)
+						tr.appendChild(tdAct)
+						catalogTbody.appendChild(tr)
+					}
+				}
+
+				function renderRecentSubmissions() {
+					const all = Erp.loadSubmissions()
+					const recent = all.slice(-10).reverse()
+					recentTitle.textContent = `最近录入记录（总计 ${all.length} 条）`
+
+					recentTbody.textContent = ''
+					if (recent.length === 0) {
+						const tr = document.createElement('tr')
+						const td = document.createElement('td')
+						td.colSpan = 7
+						td.className = 'muted'
+						td.style.textAlign = 'center'
+						td.textContent = '暂无录入记录'
+						tr.appendChild(td)
+						recentTbody.appendChild(tr)
+						return
+					}
+
+					for (const sub of recent) {
+						const tr = document.createElement('tr')
+
+						const tdSku = document.createElement('td')
+						tdSku.className = 'mono'
+						tdSku.textContent = sub.sku
+
+						const tdName = document.createElement('td')
+						tdName.textContent = sub.productName
+
+						const tdQty = document.createElement('td')
+						tdQty.className = 'mono'
+						tdQty.textContent = String(sub.quantity)
+
+						const tdPrice = document.createElement('td')
+						tdPrice.className = 'mono'
+						tdPrice.textContent = String(sub.price)
+
+						const tdPayeeId = document.createElement('td')
+						tdPayeeId.className = 'mono'
+						tdPayeeId.textContent = sub.payeeId
+
+						const tdPayeeName = document.createElement('td')
+						tdPayeeName.textContent = sub.payeeName
+
+						const tdAction = document.createElement('td')
+						const delBtn = document.createElement('button')
+						delBtn.type = 'button'
+						delBtn.className = 'btn btn-sm btn-danger'
+						delBtn.textContent = '删除'
+						delBtn.addEventListener('click', () => {
+							Erp.removeSubmission(sub.id)
+							renderCatalog()
+							renderRecentSubmissions()
+							showToast('已删除该条录入记录')
+						})
+						tdAction.appendChild(delBtn)
+
+						tr.appendChild(tdSku)
+						tr.appendChild(tdName)
+						tr.appendChild(tdQty)
+						tr.appendChild(tdPrice)
+						tr.appendChild(tdPayeeId)
+						tr.appendChild(tdPayeeName)
+						tr.appendChild(tdAction)
+						recentTbody.appendChild(tr)
+					}
+				}
+
+				function closePayeeDropdown() {
+					payeeDropdown.classList.add('hidden')
+				}
+
+				function renderPayeeOptions(filterText) {
+					const q = String(filterText || '')
+						.trim()
+						.toLowerCase()
+					const list = q
+						? Erp.PAYEES.filter(
+								(p) => p.payeeName.toLowerCase().includes(q) || p.payeeId.toLowerCase().includes(q)
+							)
+						: Erp.PAYEES
+
+					payeeDropdown.textContent = ''
+					if (list.length === 0) {
+						const empty = document.createElement('div')
+						empty.className = 'muted'
+						empty.style.padding = '8px 10px'
+						empty.textContent = '未匹配到收款方企业'
+						payeeDropdown.appendChild(empty)
+						return
+					}
+
+					for (const p of list) {
+						const optionBtn = document.createElement('button')
+						optionBtn.type = 'button'
+						optionBtn.className = 'payee-option'
+						if (confirmedPayeeName === p.payeeName) {
+							optionBtn.classList.add('selected')
+						}
+						optionBtn.setAttribute('role', 'option')
+						optionBtn.setAttribute(
+							'aria-selected',
+							confirmedPayeeName === p.payeeName ? 'true' : 'false'
+						)
+
+						const nameSpan = document.createElement('span')
+						nameSpan.textContent = p.payeeName
+						const idSpan = document.createElement('span')
+						idSpan.className = 'payee-option-id'
+						idSpan.textContent = p.payeeId
+
+						optionBtn.appendChild(nameSpan)
+						optionBtn.appendChild(idSpan)
+
+						optionBtn.addEventListener('click', () => {
+							const settings = Erp.loadSettings()
+							if (settings.strictFocus && !document.hasFocus()) {
+								setBanner(entryAlert, 'error', '严格焦点模式：当前标签页未获得焦点，操作被拒绝')
+								closePayeeDropdown()
+								return
+							}
+							entryPayeeName.value = p.payeeName
+							confirmedPayeeName = p.payeeName
+							closePayeeDropdown()
+							setBanner(entryAlert, '', '')
+						})
+
+						payeeDropdown.appendChild(optionBtn)
+					}
+				}
+
+				function openPayeeDropdown() {
+					const settings = Erp.loadSettings()
+					if (settings.strictFocus && !document.hasFocus()) {
+						closePayeeDropdown()
+						setBanner(entryAlert, 'error', '严格焦点模式：当前标签页未获得焦点，操作被拒绝')
+						return false
+					}
+					renderPayeeOptions(entryPayeeName.value)
+					payeeDropdown.classList.remove('hidden')
+					return true
+				}
+
+				async function openEntryForSku(sku) {
+					const settings = Erp.loadSettings()
+					setBanner(globalAlert, '', '')
+					if (settings.hardNavigation) {
+						window.location.href = `./page-b.html?view=entry&sku=${encodeURIComponent(sku)}`
+						return
+					}
+					if (settings.asyncDelayMs > 0) {
+						searchLoading.classList.remove('hidden')
+						await Erp.waitDelay(Math.min(400, settings.asyncDelayMs))
+						searchLoading.classList.add('hidden')
+					}
+					window.location.hash = `#/entry?sku=${encodeURIComponent(sku)}`
+				}
+
+				function navigateBackToSearch() {
+					const settings = Erp.loadSettings()
+					if (settings.hardNavigation || window.location.search.includes('view=entry')) {
+						window.location.href = './page-b.html'
+						return
+					}
+					window.location.hash = '#/search'
+				}
+
+				function renderRoute() {
+					const route = parseRoute()
+					setBanner(globalAlert, '', '')
+					setBanner(entryAlert, '', '')
+
+					if (route.view === 'entry') {
+						const product = Erp.CATALOG_60.find((item) => item.sku === route.sku)
+						if (!product) {
+							setBanner(globalAlert, 'error', `未找到 SKU 为 ${route.sku} 的产品，已回到搜索列表`)
+							viewSearch.style.display = ''
+							viewSearchHistory.style.display = ''
+							viewEntry.style.display = 'none'
+							renderCatalog()
+							renderRecentSubmissions()
+							return
+						}
+
+						activeSku = product.sku
+						confirmedPayeeName = ''
+						entryProductName.textContent = product.productName
+						entryProductSku.textContent = product.sku
+						entryProductCategory.textContent = product.category
+						entryViewMode.textContent = window.location.search.includes('view=entry')
+							? '跨页硬跳转模式'
+							: 'Hash SPA 视图'
+
+						entryForm.reset()
+						closePayeeDropdown()
+						payeeIdHint.className = 'hint'
+						payeeIdHint.textContent = '失焦后触发异步格式校验'
+
+						viewSearch.style.display = 'none'
+						viewSearchHistory.style.display = 'none'
+						viewEntry.style.display = ''
+					} else {
+						activeSku = ''
+						closePayeeDropdown()
+						viewSearch.style.display = ''
+						viewSearchHistory.style.display = ''
+						viewEntry.style.display = 'none'
+						renderCatalog()
+						renderRecentSubmissions()
+					}
+				}
+
+				async function runSearch() {
+					const seq = ++searchSeq
+					const settings = Erp.loadSettings()
+					currentKeyword = searchInput.value
+					catalogPage = 1
+
+					if (settings.asyncDelayMs > 0) {
+						searchLoading.classList.remove('hidden')
+						await Erp.waitDelay(settings.asyncDelayMs)
+						if (seq !== searchSeq) return
+						searchLoading.classList.add('hidden')
+					}
+					renderCatalog()
+				}
+
+				optStrictFocus.addEventListener('change', () => {
+					Erp.saveSettings({ strictFocus: optStrictFocus.checked })
+				})
+				optAsyncDelay.addEventListener('change', () => {
+					Erp.saveSettings({ asyncDelayMs: Number(optAsyncDelay.value) })
+				})
+				optRafSubmit.addEventListener('change', () => {
+					Erp.saveSettings({ rafSubmit: optRafSubmit.checked })
+				})
+				optHardNav.addEventListener('change', () => {
+					Erp.saveSettings({ hardNavigation: optHardNav.checked })
+				})
+
+				btnTriggerAlert.addEventListener('click', () => {
+					window.alert('模拟 ERP 原生阻塞型确认弹窗（用于测试 CDP 命令 2 秒超时保护）')
+				})
+
+				btnSearch.addEventListener('click', () => {
+					void runSearch()
+				})
+
+				searchInput.addEventListener('keydown', (e) => {
+					if (e.key === 'Enter') {
+						e.preventDefault()
+						void runSearch()
+					}
+				})
+
+				btnSearchReset.addEventListener('click', () => {
+					searchInput.value = ''
+					void runSearch()
+				})
+
+				btnCatPrev.addEventListener('click', () => {
+					if (catalogPage > 1) {
+						catalogPage -= 1
+						renderCatalog()
+					}
+				})
+
+				btnCatNext.addEventListener('click', () => {
+					catalogPage += 1
+					renderCatalog()
+				})
+
+				btnBackSearch.addEventListener('click', () => {
+					navigateBackToSearch()
+				})
+
+				entryPayeeId.addEventListener('blur', async () => {
+					const seq = ++blurCheckSeq
+					const val = entryPayeeId.value.trim()
+					if (!val) {
+						payeeIdHint.className = 'hint'
+						payeeIdHint.textContent = '失焦后触发异步格式校验'
+						return
+					}
+					payeeIdHint.className = 'hint'
+					payeeIdHint.textContent = '正在校验收款方ID...'
+					const delay = Math.min(350, Erp.loadSettings().asyncDelayMs)
+					await Erp.waitDelay(delay)
+					if (seq !== blurCheckSeq) return
+					if (/^PAY-\d{4}$/.test(val)) {
+						payeeIdHint.className = 'hint ok'
+						payeeIdHint.textContent = `格式校验通过 (${val})`
+					} else {
+						payeeIdHint.className = 'hint warn'
+						payeeIdHint.textContent = '非标准格式（示例 PAY-8001），仍可提交用于对账测试'
+					}
+				})
+
+				entryPayeeName.addEventListener('focus', () => {
+					openPayeeDropdown()
+				})
+
+				entryPayeeName.addEventListener('click', () => {
+					openPayeeDropdown()
+				})
+
+				entryPayeeName.addEventListener('input', () => {
+					confirmedPayeeName = ''
+					openPayeeDropdown()
+				})
+
+				document.addEventListener('click', (e) => {
+					if (!payeeCombobox.contains(e.target)) {
+						closePayeeDropdown()
+					}
+				})
+
+				window.addEventListener('blur', () => {
+					const settings = Erp.loadSettings()
+					if (settings.strictFocus && !payeeDropdown.classList.contains('hidden')) {
+						closePayeeDropdown()
+						setBanner(entryAlert, 'warning', '窗口失焦，下拉面板已自动收起')
+					}
+				})
+
+				entryForm.addEventListener('submit', async (e) => {
+					e.preventDefault()
+					if (isSubmitting) return
+
+					const settings = Erp.loadSettings()
+					if (settings.strictFocus && !document.hasFocus()) {
+						setBanner(entryAlert, 'error', '严格焦点模式：当前标签页未获得焦点，操作被拒绝')
+						return
+					}
+
+					const product = Erp.CATALOG_60.find((item) => item.sku === activeSku)
+					if (!product) {
+						setBanner(entryAlert, 'error', '当前录入产品无效，请返回搜索页重新选择')
+						return
+					}
+
+					const qty = Number(entryQuantity.value)
+					const price = Number(entryPrice.value)
+					const payeeId = entryPayeeId.value.trim()
+					const payeeName = entryPayeeName.value.trim()
+
+					if (!Number.isFinite(qty) || qty <= 0) {
+						setBanner(entryAlert, 'error', '请填写有效数量')
+						return
+					}
+					if (!Number.isFinite(price) || price <= 0) {
+						setBanner(entryAlert, 'error', '请填写有效价格')
+						return
+					}
+					if (!payeeId) {
+						setBanner(entryAlert, 'error', '请填写收款方ID')
+						return
+					}
+
+					const isValidPayee =
+						(confirmedPayeeName && payeeName === confirmedPayeeName) ||
+						Erp.PAYEES.some((p) => p.payeeName === payeeName)
+					if (!payeeName || !isValidPayee) {
+						setBanner(entryAlert, 'error', '请从收款方名称下拉列表选择或输入完整合法企业名称')
+						openPayeeDropdown()
+						return
+					}
+
+					isSubmitting = true
+					btnSubmitEntry.disabled = true
+					submitLoading.classList.remove('hidden')
+					setBanner(entryAlert, '', '')
+
+					try {
+						await Erp.waitDelay(settings.asyncDelayMs)
+						if (settings.rafSubmit) {
+							await Erp.waitAnimationFrames(2)
+						}
+
+						if (settings.strictFocus && !document.hasFocus()) {
+							setBanner(entryAlert, 'error', '严格焦点模式：当前标签页未获得焦点，操作被拒绝')
+							return
+						}
+
+						Erp.addSubmission({
+							sku: product.sku,
+							productName: product.productName,
+							quantity: qty,
+							price: price.toFixed(2),
+							payeeId,
+							payeeName,
+						})
+
+						showToast(`已提交：${product.productName}`)
+						navigateBackToSearch()
+					} finally {
+						isSubmitting = false
+						btnSubmitEntry.disabled = false
+						submitLoading.classList.add('hidden')
+					}
+				})
+
+				window.addEventListener('hashchange', renderRoute)
+				window.addEventListener('storage', (e) => {
+					if (e.key === Erp.STORAGE_KEYS.SETTINGS || e.key === null) {
+						syncSettingsControls()
+					}
+					if (e.key === Erp.STORAGE_KEYS.SUBMISSIONS || e.key === null) {
+						if (parseRoute().view === 'search') {
+							renderCatalog()
+							renderRecentSubmissions()
+						}
+					}
+				})
+
+				syncSettingsControls()
+				renderRoute()
+			})()
+		</script>
+	</body>
+</html>
