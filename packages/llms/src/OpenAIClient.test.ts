@@ -300,6 +300,79 @@ describe('OpenAIClient.invoke — response anomalies', () => {
 	})
 })
 
+// ---------- normalizeResponse failures ----------
+
+describe('OpenAIClient.invoke — normalizeResponse failures', () => {
+	const tools = { greet: makeTool() }
+	// Realistic failure: model writes malformed JSON into content instead of calling the tool
+	const contentOnlyBody = {
+		choices: [
+			{
+				finish_reason: 'stop',
+				message: { role: 'assistant', content: '<agent_output>\n{"name": "x"' },
+			},
+		],
+	}
+
+	it('wraps plain normalizer errors as retryable INVALID_SCHEMA carrying the raw response', async () => {
+		const { client, fetchMock } = makeClient()
+		fetchMock.mockResolvedValue(jsonResponse(contentOnlyBody))
+		const cause = new Error('No tool_call and the message content does not contain valid JSON')
+
+		const err = await client
+			.invoke([], tools, signal, {
+				normalizeResponse: () => {
+					throw cause
+				},
+			})
+			.catch((e) => e)
+
+		expect(err).toBeInstanceOf(InvokeError)
+		expect(err).toMatchObject({
+			type: InvokeErrorTypes.INVALID_SCHEMA,
+			retryable: true,
+			message: expect.stringContaining(cause.message),
+			rawError: cause,
+			rawResponse: contentOnlyBody,
+		})
+	})
+
+	it('attaches the raw response to InvokeErrors from the normalizer, keeping their type', async () => {
+		const { client, fetchMock } = makeClient()
+		fetchMock.mockResolvedValue(jsonResponse(contentOnlyBody))
+
+		const err = await client
+			.invoke([], tools, signal, {
+				normalizeResponse: () => {
+					throw new InvokeError(InvokeErrorTypes.INVALID_TOOL_ARGS, 'Unknown action "url"')
+				},
+			})
+			.catch((e) => e)
+
+		expect(err).toMatchObject({
+			type: InvokeErrorTypes.INVALID_TOOL_ARGS,
+			message: 'Unknown action "url"',
+			rawResponse: contentOnlyBody,
+		})
+	})
+
+	it('does not overwrite a rawResponse already set by the normalizer', async () => {
+		const { client, fetchMock } = makeClient()
+		fetchMock.mockResolvedValue(jsonResponse(contentOnlyBody))
+		const own = { custom: true }
+
+		const err = await client
+			.invoke([], tools, signal, {
+				normalizeResponse: () => {
+					throw new InvokeError(InvokeErrorTypes.INVALID_TOOL_ARGS, 'bad', undefined, own)
+				},
+			})
+			.catch((e) => e)
+
+		expect(err.rawResponse).toBe(own)
+	})
+})
+
 // ---------- Abort handling (the important part) ----------
 
 describe('OpenAIClient.invoke — abort', () => {
