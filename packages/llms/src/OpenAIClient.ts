@@ -15,6 +15,35 @@ import type {
 import { modelPatch, zodToOpenAITool } from './utils'
 
 /**
+ * Run the caller-provided normalizer and make sure any failure carries the raw API response.
+ *
+ * Normalizers repair malformed model output, so when they fail the raw response is the only
+ * evidence of what the model actually returned. Without it, retry/error events are not traceable.
+ * - InvokeError without rawResponse: attach the raw response, keep its type and retryability.
+ * - Any other error: wrap as retryable INVALID_SCHEMA, keeping the original error as rawError.
+ */
+function applyNormalizeResponse(
+	normalizeResponse: NonNullable<InvokeOptions['normalizeResponse']>,
+	data: unknown
+): unknown {
+	try {
+		return normalizeResponse(data)
+	} catch (error) {
+		if (error instanceof InvokeError) {
+			error.rawResponse ??= data
+			throw error
+		}
+		const message = error instanceof Error ? error.message : String(error)
+		throw new InvokeError(
+			InvokeErrorTypes.INVALID_SCHEMA,
+			`Failed to normalize response: ${message}`,
+			error,
+			data
+		)
+	}
+}
+
+/**
  * Client for OpenAI compatible APIs
  */
 export class OpenAIClient implements LLMClient {
@@ -174,7 +203,9 @@ export class OpenAIClient implements LLMClient {
 		}
 
 		// Apply normalizeResponse if provided (for fixing format issues automatically)
-		const normalizedData = options?.normalizeResponse ? options.normalizeResponse(data) : data
+		const normalizedData = options?.normalizeResponse
+			? applyNormalizeResponse(options.normalizeResponse, data)
+			: data
 		const normalizedChoice = (normalizedData as any).choices?.[0]
 
 		// Get tool name from response
