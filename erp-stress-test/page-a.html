@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>系统 A · 采购待录入清单</title>
+		<link rel="stylesheet" href="./styles.css" />
+	</head>
+	<body>
+		<div class="container">
+			<header class="page-header">
+				<div class="page-title-group">
+					<h1>系统 A · 采购待录入清单</h1>
+					<p>从待录入清单读取产品、数量、价格及收款方信息，并前往系统 B 搜索录入与实时对账</p>
+				</div>
+			</header>
+
+			<section class="card">
+				<div class="toolbar">
+					<div class="toolbar-group">
+						<label for="row-limit-select" style="font-weight: 600">数据规模</label>
+						<select id="row-limit-select">
+							<option value="5">5 条（快速冒烟）</option>
+							<option value="20">20 条（中程）</option>
+							<option value="50">50 条（长任务压测）</option>
+						</select>
+					</div>
+
+					<a id="open-system-b" class="btn btn-primary" href="./page-b.html" target="_blank">
+						打开系统 B
+					</a>
+
+					<div class="spacer"></div>
+
+					<button id="btn-export" type="button" class="btn">导出对账 JSON</button>
+					<button id="btn-reset" type="button" class="btn btn-danger">重置全部录入结果</button>
+				</div>
+			</section>
+
+			<section class="card">
+				<div class="kpi-grid">
+					<div class="kpi-item">
+						<div class="kpi-label">总条数</div>
+						<div id="kpi-total" class="kpi-value">0</div>
+					</div>
+					<div class="kpi-item">
+						<div class="kpi-label">已完成（完全匹配）</div>
+						<div id="kpi-matched" class="kpi-value success">0</div>
+					</div>
+					<div class="kpi-item">
+						<div class="kpi-label">字段不匹配</div>
+						<div id="kpi-mismatch" class="kpi-value danger">0</div>
+					</div>
+					<div class="kpi-item">
+						<div class="kpi-label">重复录入</div>
+						<div id="kpi-duplicate" class="kpi-value warning">0</div>
+					</div>
+					<div class="kpi-item">
+						<div class="kpi-label">待录入</div>
+						<div id="kpi-pending" class="kpi-value">0</div>
+					</div>
+				</div>
+				<div class="progress-track">
+					<div id="progress-fill" class="progress-fill"></div>
+				</div>
+			</section>
+
+			<section class="card">
+				<div class="toolbar" style="margin-bottom: 12px">
+					<div class="toolbar-group" role="group" aria-label="状态筛选">
+						<button type="button" class="btn btn-sm btn-tab active" data-filter="all">全部</button>
+						<button type="button" class="btn btn-sm btn-tab" data-filter="pending">
+							仅看待录入
+						</button>
+						<button type="button" class="btn btn-sm btn-tab" data-filter="matched">
+							仅看已完成
+						</button>
+						<button type="button" class="btn btn-sm btn-tab" data-filter="error">仅看异常</button>
+					</div>
+					<div class="spacer"></div>
+					<span id="filter-count-hint" class="muted">每页 10 条</span>
+				</div>
+
+				<div class="table-wrap">
+					<table>
+						<thead>
+							<tr>
+								<th>序号</th>
+								<th>状态</th>
+								<th>产品名称</th>
+								<th>数量</th>
+								<th>价格</th>
+								<th>收款方ID</th>
+								<th>收款方名称</th>
+								<th>对账结果</th>
+							</tr>
+						</thead>
+						<tbody id="orders-tbody"></tbody>
+					</table>
+				</div>
+
+				<div class="pagination">
+					<span id="page-summary">第 1 / 1 页</span>
+					<div class="pagination-buttons">
+						<button id="btn-prev-page" type="button" class="btn btn-sm">上一页</button>
+						<button id="btn-next-page" type="button" class="btn btn-sm">下一页</button>
+					</div>
+				</div>
+			</section>
+
+			<section class="card">
+				<details id="prompt-driver-details">
+					<summary>测试 Prompt 与 window.PAGE_AGENT_EXT 自动分批驱动</summary>
+					<div style="margin-top: 12px">
+						<div class="toolbar" style="margin-bottom: 8px">
+							<span class="muted">可直接复制到 Side Panel 的测试指令：</span>
+							<div class="spacer"></div>
+							<button id="btn-copy-prompt" type="button" class="btn btn-sm">复制 Prompt</button>
+						</div>
+						<textarea id="prompt-template" rows="4" style="width: 100%" readonly></textarea>
+
+						<hr style="border: none; border-top: 1px solid var(--border); margin: 16px 0" />
+
+						<div style="font-weight: 600; margin-bottom: 6px">
+							window.PAGE_AGENT_EXT 自动分批驱动（用于压测宿主页签后台节流与跨任务保活）
+						</div>
+						<p class="muted" style="margin: 0 0 10px">
+							提示：首次使用需在系统设置中保存扩展 Auth Token（写入
+							localStorage.PageAgentExtUserAuthToken）后刷新本页，扩展才会注入
+							window.PAGE_AGENT_EXT。
+						</p>
+
+						<div class="toolbar" style="margin-bottom: 10px">
+							<label for="ext-token-input" class="muted">Auth Token</label>
+							<input
+								id="ext-token-input"
+								type="password"
+								placeholder="粘贴扩展 PageAgentExtUserAuthToken"
+								style="width: 280px"
+							/>
+							<button id="btn-save-token" type="button" class="btn btn-sm">
+								保存 Token 并刷新
+							</button>
+							<span id="ext-status-badge" class="badge badge-pending">检测中...</span>
+						</div>
+
+						<div class="driver-grid">
+							<div class="form-field">
+								<label for="driver-base-url">Base URL</label>
+								<input
+									id="driver-base-url"
+									type="text"
+									placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1"
+								/>
+							</div>
+							<div class="form-field">
+								<label for="driver-model">Model</label>
+								<input id="driver-model" type="text" placeholder="qwen3.5-plus" />
+							</div>
+							<div class="form-field">
+								<label for="driver-api-key">API Key</label>
+								<input id="driver-api-key" type="password" placeholder="sk-..." />
+							</div>
+						</div>
+
+						<div class="toolbar">
+							<div class="toolbar-group">
+								<label for="driver-batch-size">每批处理条数</label>
+								<input
+									id="driver-batch-size"
+									type="number"
+									min="1"
+									max="20"
+									value="5"
+									style="width: 80px"
+								/>
+							</div>
+							<button id="btn-start-driver" type="button" class="btn btn-primary">
+								开始分批自动执行
+							</button>
+							<button id="btn-stop-driver" type="button" class="btn btn-danger" disabled>
+								停止
+							</button>
+						</div>
+
+						<div id="driver-log" class="log-box">就绪。</div>
+					</div>
+				</details>
+			</section>
+		</div>
+
+		<div id="toast" class="toast hidden"></div>
+
+		<script src="./shared.js"></script>
+		<script>
+			;(function () {
+				'use strict'
+
+				const Erp = window.ErpStress
+				const PAGE_SIZE = 10
+				const probe = Erp.mountHealthProbe('Page A')
+
+				let currentFilter = 'all'
+				let currentPage = 1
+				let driverRunning = false
+				let driverStopRequested = false
+
+				const rowLimitSelect = document.getElementById('row-limit-select')
+				const btnReset = document.getElementById('btn-reset')
+				const btnExport = document.getElementById('btn-export')
+				const ordersTbody = document.getElementById('orders-tbody')
+				const pageSummary = document.getElementById('page-summary')
+				const filterCountHint = document.getElementById('filter-count-hint')
+				const btnPrevPage = document.getElementById('btn-prev-page')
+				const btnNextPage = document.getElementById('btn-next-page')
+				const promptTemplateEl = document.getElementById('prompt-template')
+				const btnCopyPrompt = document.getElementById('btn-copy-prompt')
+				const extTokenInput = document.getElementById('ext-token-input')
+				const btnSaveToken = document.getElementById('btn-save-token')
+				const extStatusBadge = document.getElementById('ext-status-badge')
+				const driverBaseUrl = document.getElementById('driver-base-url')
+				const driverModel = document.getElementById('driver-model')
+				const driverApiKey = document.getElementById('driver-api-key')
+				const driverBatchSize = document.getElementById('driver-batch-size')
+				const btnStartDriver = document.getElementById('btn-start-driver')
+				const btnStopDriver = document.getElementById('btn-stop-driver')
+				const driverLog = document.getElementById('driver-log')
+				const toastEl = document.getElementById('toast')
+
+				let toastTimer = null
+				function showToast(msg) {
+					toastEl.textContent = msg
+					toastEl.classList.remove('hidden')
+					if (toastTimer) clearTimeout(toastTimer)
+					toastTimer = setTimeout(() => {
+						toastEl.classList.add('hidden')
+					}, 2500)
+				}
+
+				function appendLog(line) {
+					const ts = new Date().toLocaleTimeString()
+					driverLog.textContent += `\n[${ts}] ${line}`
+					driverLog.scrollTop = driverLog.scrollHeight
+				}
+
+				function getPageBUrl() {
+					return new URL('./page-b.html', window.location.href).href
+				}
+
+				function updatePromptTemplate(rowLimit) {
+					const pageBUrl = getPageBUrl()
+					promptTemplateEl.value =
+						`当前页面是采购待录入清单（系统 A，共 ${rowLimit} 条）。请新开标签页访问 ${pageBUrl}（系统 B）。` +
+						'请处理页面 A 中所有状态为“待录入”的记录：每次读取 5 条待录入记录的“产品名称、数量、价格、收款方ID、收款方名称”，' +
+						'切换到系统 B 按产品名称精确搜索并点击“信息录入”，填入对应 4 项字段后提交；' +
+						'每批录完切回系统 A 确认这些行已变成“已完成”，然后继续下一批（如有分页请翻页），直到全部变为“已完成”。'
+				}
+
+				function filterRows(rows) {
+					if (currentFilter === 'pending') {
+						return rows.filter((r) => r.status === 'pending')
+					}
+					if (currentFilter === 'matched') {
+						return rows.filter((r) => r.status === 'matched')
+					}
+					if (currentFilter === 'error') {
+						return rows.filter((r) => r.status === 'mismatch' || r.status === 'duplicate')
+					}
+					return rows
+				}
+
+				function render() {
+					const settings = Erp.loadSettings()
+					rowLimitSelect.value = String(settings.rowLimit)
+					updatePromptTemplate(settings.rowLimit)
+
+					const orders = Erp.getActiveOrders(settings.rowLimit)
+					const submissions = Erp.loadSubmissions()
+					const result = Erp.reconcileOrders(orders, submissions)
+					const { summary } = result
+
+					document.getElementById('kpi-total').textContent = String(summary.total)
+					document.getElementById('kpi-matched').textContent = String(summary.matched)
+					document.getElementById('kpi-mismatch').textContent = String(summary.mismatch)
+					document.getElementById('kpi-duplicate').textContent = String(summary.duplicate)
+					document.getElementById('kpi-pending').textContent = String(summary.pending)
+
+					const pct = summary.total > 0 ? Math.round((summary.matched / summary.total) * 100) : 0
+					document.getElementById('progress-fill').style.width = `${pct}%`
+
+					const filtered = filterRows(result.rows)
+					const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+					if (currentPage > totalPages) currentPage = totalPages
+					if (currentPage < 1) currentPage = 1
+
+					const startIdx = (currentPage - 1) * PAGE_SIZE
+					const pageRows = filtered.slice(startIdx, startIdx + PAGE_SIZE)
+
+					filterCountHint.textContent = `当前筛选共 ${filtered.length} 条 · 每页 ${PAGE_SIZE} 条`
+					pageSummary.textContent = `第 ${currentPage} / ${totalPages} 页`
+					btnPrevPage.disabled = currentPage <= 1
+					btnNextPage.disabled = currentPage >= totalPages
+
+					ordersTbody.textContent = ''
+					if (pageRows.length === 0) {
+						const emptyTr = document.createElement('tr')
+						const emptyTd = document.createElement('td')
+						emptyTd.colSpan = 8
+						emptyTd.className = 'muted'
+						emptyTd.style.textAlign = 'center'
+						emptyTd.textContent = '当前筛选条件下暂无数据'
+						emptyTr.appendChild(emptyTd)
+						ordersTbody.appendChild(emptyTr)
+						return
+					}
+
+					for (const item of pageRows) {
+						const { order, status, statusLabel, detail } = item
+						const tr = document.createElement('tr')
+						if (status === 'matched') tr.className = 'row-matched'
+						if (status === 'mismatch') tr.className = 'row-mismatch'
+						if (status === 'duplicate') tr.className = 'row-duplicate'
+
+						const tdNo = document.createElement('td')
+						tdNo.className = 'mono'
+						tdNo.textContent = String(order.rowNo)
+
+						const tdStatus = document.createElement('td')
+						const badge = document.createElement('span')
+						badge.className = `badge badge-${status}`
+						badge.textContent = statusLabel
+						tdStatus.appendChild(badge)
+
+						const tdName = document.createElement('td')
+						tdName.textContent = order.productName
+
+						const tdQty = document.createElement('td')
+						tdQty.className = 'mono'
+						tdQty.textContent = String(order.quantity)
+
+						const tdPrice = document.createElement('td')
+						tdPrice.className = 'mono'
+						tdPrice.textContent = order.price
+
+						const tdPayeeId = document.createElement('td')
+						tdPayeeId.className = 'mono'
+						tdPayeeId.textContent = order.payeeId
+
+						const tdPayeeName = document.createElement('td')
+						tdPayeeName.textContent = order.payeeName
+
+						const tdDetail = document.createElement('td')
+						tdDetail.className = 'muted'
+						tdDetail.textContent = detail
+
+						tr.appendChild(tdNo)
+						tr.appendChild(tdStatus)
+						tr.appendChild(tdName)
+						tr.appendChild(tdQty)
+						tr.appendChild(tdPrice)
+						tr.appendChild(tdPayeeId)
+						tr.appendChild(tdPayeeName)
+						tr.appendChild(tdDetail)
+						ordersTbody.appendChild(tr)
+					}
+				}
+
+				function refreshExtensionStatus() {
+					const available = Boolean(
+						window.PAGE_AGENT_EXT && typeof window.PAGE_AGENT_EXT.execute === 'function'
+					)
+					if (available) {
+						extStatusBadge.className = 'badge badge-matched'
+						extStatusBadge.textContent = '已注入 PAGE_AGENT_EXT'
+					} else {
+						extStatusBadge.className = 'badge badge-pending'
+						extStatusBadge.textContent = '未检测到 PAGE_AGENT_EXT'
+					}
+				}
+
+				rowLimitSelect.addEventListener('change', () => {
+					Erp.saveSettings({ rowLimit: Number(rowLimitSelect.value) })
+					currentPage = 1
+					render()
+				})
+
+				document.querySelectorAll('[data-filter]').forEach((btn) => {
+					btn.addEventListener('click', () => {
+						document
+							.querySelectorAll('[data-filter]')
+							.forEach((el) => el.classList.remove('active'))
+						btn.classList.add('active')
+						currentFilter = btn.getAttribute('data-filter') || 'all'
+						currentPage = 1
+						render()
+					})
+				})
+
+				btnPrevPage.addEventListener('click', () => {
+					if (currentPage > 1) {
+						currentPage -= 1
+						render()
+					}
+				})
+
+				btnNextPage.addEventListener('click', () => {
+					currentPage += 1
+					render()
+				})
+
+				btnReset.addEventListener('click', () => {
+					Erp.clearSubmissions()
+					render()
+					showToast('已重置全部录入结果')
+				})
+
+				btnExport.addEventListener('click', () => {
+					const settings = Erp.loadSettings()
+					const orders = Erp.getActiveOrders(settings.rowLimit)
+					const submissions = Erp.loadSubmissions()
+					const reconciliation = Erp.reconcileOrders(orders, submissions)
+					const report = {
+						exportedAt: new Date().toISOString(),
+						settings,
+						healthStats: probe ? probe.getSnapshot() : null,
+						summary: reconciliation.summary,
+						rows: reconciliation.rows,
+					}
+					const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' })
+					const url = URL.createObjectURL(blob)
+					const a = document.createElement('a')
+					a.href = url
+					a.download = `erp-reconciliation-${settings.rowLimit}rows-${Date.now()}.json`
+					a.click()
+					URL.revokeObjectURL(url)
+					showToast('已导出对账报告 JSON')
+				})
+
+				btnCopyPrompt.addEventListener('click', async () => {
+					try {
+						await navigator.clipboard.writeText(promptTemplateEl.value)
+						showToast('已复制测试 Prompt')
+					} catch {
+						promptTemplateEl.select()
+						document.execCommand('copy')
+						showToast('已复制测试 Prompt')
+					}
+				})
+
+				btnSaveToken.addEventListener('click', () => {
+					const token = extTokenInput.value.trim()
+					if (!token) {
+						showToast('请先输入扩展 Auth Token')
+						return
+					}
+					localStorage.setItem('PageAgentExtUserAuthToken', token)
+					location.reload()
+				})
+
+				btnStartDriver.addEventListener('click', async () => {
+					if (driverRunning) return
+					if (!window.PAGE_AGENT_EXT || typeof window.PAGE_AGENT_EXT.execute !== 'function') {
+						showToast('未检测到 window.PAGE_AGENT_EXT，请先配置 Auth Token 并刷新页面')
+						return
+					}
+					const baseURL = driverBaseUrl.value.trim()
+					const model = driverModel.value.trim()
+					const apiKey = driverApiKey.value.trim()
+					const batchSize = Math.max(1, Math.min(20, Number(driverBatchSize.value) || 5))
+					if (!baseURL || !model) {
+						showToast('请填写 Base URL 和 Model')
+						return
+					}
+
+					driverRunning = true
+					driverStopRequested = false
+					btnStartDriver.disabled = true
+					btnStopDriver.disabled = false
+					driverLog.textContent = '开始分批驱动长任务，可立即切走本页签至后台...'
+
+					const pageBUrl = getPageBUrl()
+					let batchNo = 0
+
+					try {
+						while (!driverStopRequested) {
+							const settings = Erp.loadSettings()
+							const orders = Erp.getActiveOrders(settings.rowLimit)
+							const before = Erp.reconcileOrders(orders, Erp.loadSubmissions())
+							const pendingRows = before.rows
+								.filter((r) => r.status === 'pending')
+								.slice(0, batchSize)
+
+							if (pendingRows.length === 0) {
+								appendLog('全部待录入记录已处理完毕！')
+								break
+							}
+
+							batchNo += 1
+							const lines = pendingRows
+								.map(
+									({ order }) =>
+										`- 序号${order.rowNo} | 产品名称: ${order.productName} | 数量: ${order.quantity} | 价格: ${order.price} | 收款方ID: ${order.payeeId} | 收款方名称: ${order.payeeName}`
+								)
+								.join('\n')
+
+							const taskPrompt =
+								`请打开或切换到系统 B（${pageBUrl}），依次录入以下 ${pendingRows.length} 条产品结算信息：` +
+								'每条均需先在系统 B 按“产品名称”精确搜索，点击对应行的“信息录入”进入表单页，填入“数量、价格、收款方ID、收款方名称”后点击“提交录入”。\n' +
+								lines
+
+							appendLog(
+								`启动第 ${batchNo} 批（${pendingRows.length} 条，待录总计 ${before.summary.pending} 条）...`
+							)
+							await window.PAGE_AGENT_EXT.execute(taskPrompt, {
+								baseURL,
+								model,
+								apiKey: apiKey || undefined,
+								includeInitialTab: true,
+								onStatusChange: (status) => {
+									appendLog(`Batch #${batchNo} status -> ${status}`)
+								},
+								onActivity: (activity) => {
+									if (activity && activity.type) {
+										appendLog(`Batch #${batchNo} activity -> ${activity.type}`)
+									}
+								},
+							})
+
+							render()
+							const after = Erp.reconcileOrders(orders, Erp.loadSubmissions())
+							const finishedCount = before.summary.pending - after.summary.pending
+							appendLog(
+								`第 ${batchNo} 批结束：本批完成 ${finishedCount} 条，剩余待录入 ${after.summary.pending} 条`
+							)
+							if (finishedCount <= 0) {
+								appendLog('本批未新增完成记录，自动中止分批循环以免空转。')
+								break
+							}
+						}
+					} catch (error) {
+						appendLog(`执行异常: ${error instanceof Error ? error.message : String(error)}`)
+					} finally {
+						driverRunning = false
+						btnStartDriver.disabled = false
+						btnStopDriver.disabled = true
+						render()
+					}
+				})
+
+				btnStopDriver.addEventListener('click', () => {
+					driverStopRequested = true
+					if (window.PAGE_AGENT_EXT && typeof window.PAGE_AGENT_EXT.stop === 'function') {
+						window.PAGE_AGENT_EXT.stop()
+					}
+					appendLog('已请求停止分批执行。')
+				})
+
+				window.addEventListener('storage', (e) => {
+					if (
+						e.key === Erp.STORAGE_KEYS.SUBMISSIONS ||
+						e.key === Erp.STORAGE_KEYS.SETTINGS ||
+						e.key === null
+					) {
+						render()
+					}
+				})
+
+				document.addEventListener('visibilitychange', () => {
+					if (!document.hidden) {
+						render()
+					}
+				})
+
+				const savedToken = localStorage.getItem('PageAgentExtUserAuthToken')
+				if (savedToken) {
+					extTokenInput.value = savedToken
+				}
+
+				render()
+				refreshExtensionStatus()
+				window.setTimeout(refreshExtensionStatus, 1000)
+			})()
+		</script>
+	</body>
+</html>
