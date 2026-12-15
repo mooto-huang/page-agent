@@ -1,5 +1,11 @@
-import { type AgentConfig, PageAgentCore } from '@page-agent/core'
+import { type AgentConfig, type ExecutionResult, PageAgentCore } from '@page-agent/core'
 
+import {
+	type PlanModeBaseline,
+	type PlanModeConfig,
+	type PlanModeInstance,
+	createPlanMode,
+} from '@/plugins/plan-mode'
 import { type TabGuardInstance, createTabGuard } from '@/plugins/tab-guard/controller'
 
 import { RemotePageController } from './RemotePageController'
@@ -13,9 +19,10 @@ function detectLanguage(): 'en-US' | 'zh-CN' {
 	return lang.startsWith('zh') ? 'zh-CN' : 'en-US'
 }
 
-interface MultiPageAgentConfig extends AgentConfig {
+export interface MultiPageAgentConfig extends AgentConfig {
 	includeInitialTab?: boolean
 	experimentalIncludeAllTabs?: boolean
+	planMode?: Partial<PlanModeConfig> | false
 }
 
 /**
@@ -25,12 +32,15 @@ interface MultiPageAgentConfig extends AgentConfig {
  */
 export class MultiPageAgent extends PageAgentCore {
 	#tabGuard: TabGuardInstance
+	#planMode: PlanModeInstance
+	#baseline: PlanModeBaseline
+	#preparingTask = false
 
 	constructor(config: MultiPageAgentConfig) {
 		// multi page controller
 		const tabGuard = createTabGuard()
 		const tabsController = tabGuard.wrapTabsController(new TabsController())
-		const pageController = tabGuard.wrapPageController(
+		const guardedPageController = tabGuard.wrapPageController(
 			new RemotePageController(tabsController),
 			tabsController
 		)
@@ -43,6 +53,15 @@ export class MultiPageAgent extends PageAgentCore {
 			/Default working language: \*\*.*?\*\*/,
 			`Default working language: **${targetLanguage}**`
 		)
+
+		const planMode = createPlanMode({
+			tabsController,
+			pageController: guardedPageController,
+			baseConfig: config,
+			configOverride: config.planMode,
+			language,
+		})
+		const pageController = planMode.wrapPageController(guardedPageController)
 
 		const includeInitialTab = config.includeInitialTab ?? true
 		const experimentalIncludeAllTabs = config.experimentalIncludeAllTabs ?? false
@@ -86,12 +105,19 @@ export class MultiPageAgent extends PageAgentCore {
 				}
 				chrome.storage.local.set({ isAgentRunning: false }).catch(console.error)
 
+				planMode.onDispose()
 				tabsController.dispose()
 				tabGuard.onDispose()
 			},
 		})
 
 		this.#tabGuard = tabGuard
+		this.#planMode = planMode
+		this.#baseline = {
+			tools: new Map(this.tools),
+			systemPrompt: this.config.customSystemPrompt,
+			maxSteps: this.config.maxSteps,
+		}
 
 		this.addEventListener('statuschange', () => {
 			const running = this.status === 'running'
@@ -113,8 +139,25 @@ export class MultiPageAgent extends PageAgentCore {
 		})
 	}
 
+	override async execute(task: string): Promise<ExecutionResult> {
+		if (this.disposed || this.status === 'running' || !task) {
+			return super.execute(task)
+		}
+		if (this.#preparingTask) {
+			throw new Error('A task is already running.')
+		}
+		this.#preparingTask = true
+		try {
+			await this.#planMode.prepareForTask(this, this.#baseline)
+		} finally {
+			this.#preparingTask = false
+		}
+		return super.execute(task)
+	}
+
 	override async stop(): Promise<void> {
 		if (this.status === 'running') {
+			this.#planMode.onAbort()
 			this.#tabGuard.onAbort()
 		}
 		return super.stop()

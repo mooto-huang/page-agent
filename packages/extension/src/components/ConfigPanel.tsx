@@ -19,6 +19,7 @@ import type { ExtConfig, LanguagePreference } from '@/agent/useAgent'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
+import { PlanModeSettings } from '@/plugins/plan-mode/PlanModeSettings'
 import { TabGuardSettings } from '@/plugins/tab-guard/TabGuardSettings'
 
 interface ConfigPanelProps {
@@ -327,6 +328,8 @@ export function ConfigPanel({ config, onSave, onClose }: ConfigPanelProps) {
 					</label>
 
 					<TabGuardSettings />
+
+					<PlanModeSettings />
 				</>
 			)}
 

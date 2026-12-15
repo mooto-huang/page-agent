@@ -6,6 +6,7 @@ import { ActivityCard, EventCard } from '@/components/cards'
 import { Logo, MotionOverlay, StatusDot } from '@/components/misc'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
+import { PlanModeSettings } from '@/plugins/plan-mode/PlanModeSettings'
 import { TabGuardSettings } from '@/plugins/tab-guard/TabGuardSettings'
 
 import { useHubWs } from './hub-ws'
@@ -70,6 +71,8 @@ export default function App() {
 					<HubConfig />
 
 					<TabGuardSettings />
+
+					<PlanModeSettings />
 
 					<ProtocolDocsCollapsible />
 				</div>

@@ -1,5 +1,7 @@
 import type { AgentActivity, AgentStatus, ExecutionResult, HistoricalEvent } from '@page-agent/core'
 
+import type { PlanModeConfig } from '@/plugins/plan-mode/storage'
+
 export type Execute = (task: string, config: ExecuteConfig) => Promise<ExecutionResult>
 
 export interface ExecuteConfig {
@@ -21,6 +23,9 @@ export interface ExecuteConfig {
 
 	/** Control all unpinned tabs in the window instead of only the tab group. */
 	experimentalIncludeAllTabs?: boolean
+
+	/** Override plan mode settings for this task (or `false` to disable). */
+	planMode?: Partial<PlanModeConfig> | false
 
 	onStatusChange?: (status: AgentStatus) => void
 	onActivity?: (activity: AgentActivity) => void
@@ -100,6 +105,7 @@ export default defineUnlistedScript(() => {
 						systemInstruction: config.systemInstruction,
 						includeInitialTab: config.includeInitialTab,
 						experimentalIncludeAllTabs: config.experimentalIncludeAllTabs,
+						planMode: config.planMode,
 					},
 				},
 			},
