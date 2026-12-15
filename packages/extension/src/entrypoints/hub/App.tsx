@@ -2,17 +2,19 @@ import { FoldVertical, Plug, PlugZap, Square, UnfoldVertical, Unplug } from 'luc
 import { useEffect, useRef, useState } from 'react'
 
 import { useAgent } from '@/agent/useAgent'
-import { ActivityCard, EventCard } from '@/components/cards'
+import { ActivityCard, SessionEventList } from '@/components/cards'
 import { Logo, MotionOverlay, StatusDot } from '@/components/misc'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
+import { PlanProgressCard } from '@/plugins/plan-mode'
 import { PlanModeSettings } from '@/plugins/plan-mode/PlanModeSettings'
 import { TabGuardSettings } from '@/plugins/tab-guard/TabGuardSettings'
 
 import { useHubWs } from './hub-ws'
 
 export default function App() {
-	const { status, history, activity, currentTask, config, execute, stop, configure } = useAgent()
+	const { status, history, activity, planSnapshot, currentTask, config, execute, stop, configure } =
+		useAgent()
 	const { wsState } = useHubWs(execute, stop, configure, config)
 
 	const historyRef = useRef<HTMLDivElement>(null)
@@ -21,7 +23,7 @@ export default function App() {
 		if (historyRef.current) {
 			historyRef.current.scrollTop = historyRef.current.scrollHeight
 		}
-	}, [history, activity])
+	}, [history, activity, planSnapshot])
 
 	const isRunning = status === 'running'
 	const WsIcon = wsState === 'connected' ? PlugZap : wsState === 'connecting' ? Plug : Unplug
@@ -125,6 +127,9 @@ export default function App() {
 					</div>
 				)}
 
+				{/* Plan progress */}
+				<PlanProgressCard snapshot={planSnapshot} />
+
 				{/* Event stream */}
 				<div ref={historyRef} className="flex-1 overflow-y-auto p-5 space-y-2">
 					{!currentTask && history.length === 0 && !isRunning && (
@@ -138,9 +143,7 @@ export default function App() {
 						</div>
 					)}
 
-					{history.map((event, index) => (
-						<EventCard key={index} event={event} />
-					))}
+					<SessionEventList history={history} planSnapshot={planSnapshot} />
 
 					{activity && <ActivityCard activity={activity} />}
 				</div>

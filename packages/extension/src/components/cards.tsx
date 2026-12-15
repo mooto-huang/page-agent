@@ -8,9 +8,13 @@ import type {
 } from '@page-agent/core'
 import {
 	CheckCircle,
+	ChevronDown,
+	ChevronRight,
 	Eye,
 	Globe,
 	Keyboard,
+	Layers,
+	ListTodo,
 	Mouse,
 	MoveVertical,
 	RefreshCw,
@@ -21,6 +25,12 @@ import {
 import { Fragment, useState } from 'react'
 
 import { cn } from '@/lib/utils'
+import {
+	LiveSubtaskCard,
+	type PlanModeSnapshot,
+	type SubtaskRecord,
+	SubtaskStatusBadge,
+} from '@/plugins/plan-mode'
 
 // Result card for done action
 function ResultCard({
@@ -119,6 +129,8 @@ function ActionIcon({ name, className }: { name: string; className?: string }) {
 		input: <Keyboard className={className} />,
 		scroll: <MoveVertical className={className} />,
 		go_to_url: <Globe className={className} />,
+		update_plan: <ListTodo className={className} />,
+		run_subtask: <Layers className={className} />,
 	}
 	return icons[name] || <Zap className={className} />
 }
@@ -219,7 +231,64 @@ function RawSection({ rawRequest, rawResponse }: { rawRequest?: unknown; rawResp
 	)
 }
 
-function StepCard({ event }: { event: AgentStepEvent }) {
+function SubtaskDetailsSection({ record }: { record: SubtaskRecord }) {
+	const [expanded, setExpanded] = useState(false)
+
+	return (
+		<div className="mt-2 border-t border-dashed pt-2">
+			<button
+				type="button"
+				onClick={() => setExpanded((prev) => !prev)}
+				className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+			>
+				<div className="flex items-center gap-1.5 min-w-0">
+					{expanded ? (
+						<ChevronDown className="size-3 text-muted-foreground shrink-0" />
+					) : (
+						<ChevronRight className="size-3 text-muted-foreground shrink-0" />
+					)}
+					<span className="text-[10px] font-medium text-foreground/80">
+						Subtask #{record.subtaskNumber} Steps
+					</span>
+					<span className="text-[10px] font-mono text-muted-foreground">
+						({record.stepsUsed}/{record.maxSteps})
+					</span>
+				</div>
+				<div className="flex items-center gap-1.5 shrink-0">
+					{record.maxPromptTokens != null && record.maxPromptTokens > 0 && (
+						<span className="text-[9px] font-mono text-muted-foreground">
+							peak {record.maxPromptTokens} tok
+						</span>
+					)}
+					{record.durationMs != null && (
+						<span className="text-[9px] font-mono text-muted-foreground">
+							{(record.durationMs / 1000).toFixed(1)}s
+						</span>
+					)}
+					<SubtaskStatusBadge status={record.status} />
+				</div>
+			</button>
+
+			{expanded && (
+				<div className="mt-2 pl-2.5 border-l border-border/60 space-y-2">
+					{record.history.length === 0 ? (
+						<div className="text-[10px] text-muted-foreground">No steps recorded.</div>
+					) : (
+						record.history.map((subEvent, idx) => <EventCard key={idx} event={subEvent} />)
+					)}
+				</div>
+			)}
+		</div>
+	)
+}
+
+function StepCard({
+	event,
+	subtaskRecord,
+}: {
+	event: AgentStepEvent
+	subtaskRecord?: SubtaskRecord
+}) {
 	return (
 		<div className="rounded-lg border-l-2 border-l-blue-500/50 border bg-muted/40 p-2.5">
 			<div className="text-[11px] font-semibold text-foreground tracking-wide mb-2">
@@ -259,6 +328,8 @@ function StepCard({ event }: { event: AgentStepEvent }) {
 					</div>
 				</div>
 			)}
+
+			{subtaskRecord && <SubtaskDetailsSection record={subtaskRecord} />}
 
 			{/* Raw Response */}
 			<RawSection rawRequest={event.rawRequest} rawResponse={event.rawResponse} />
@@ -306,7 +377,13 @@ function ErrorCard({ event }: { event: AgentErrorEvent }) {
 }
 
 // History event card component
-export function EventCard({ event }: { event: HistoricalEvent }) {
+export function EventCard({
+	event,
+	subtaskRecord,
+}: {
+	event: HistoricalEvent
+	subtaskRecord?: SubtaskRecord
+}) {
 	// Done action - show as result card
 	if (event.type === 'step' && event.action?.name === 'done') {
 		const input = event.action.input as { text?: string; success?: boolean }
@@ -322,7 +399,7 @@ export function EventCard({ event }: { event: HistoricalEvent }) {
 	}
 
 	if (event.type === 'step') {
-		return <StepCard event={event as AgentStepEvent} />
+		return <StepCard event={event as AgentStepEvent} subtaskRecord={subtaskRecord} />
 	}
 
 	if (event.type === 'observation') {
@@ -383,5 +460,36 @@ export function ActivityCard({ activity }: { activity: AgentActivity }) {
 			</div>
 			<span className={cn('text-xs', info.color)}>{info.text}</span>
 		</div>
+	)
+}
+
+export function SessionEventList({
+	history,
+	planSnapshot,
+}: {
+	history: HistoricalEvent[]
+	planSnapshot: PlanModeSnapshot | null
+}) {
+	const subtasks = planSnapshot?.subtasks ?? []
+	let subtaskCursor = 0
+
+	return (
+		<>
+			{history.map((event, index) => {
+				const matchedRecord =
+					event.type === 'step' && event.action?.name === 'run_subtask'
+						? subtasks[subtaskCursor++]
+						: undefined
+				return <EventCard key={index} event={event} subtaskRecord={matchedRecord} />
+			})}
+
+			{subtasks.slice(subtaskCursor).map((subtask) => (
+				<LiveSubtaskCard key={subtask.subtaskNumber} record={subtask}>
+					{subtask.history.map((subEvent, idx) => (
+						<EventCard key={idx} event={subEvent} />
+					))}
+				</LiveSubtaskCard>
+			))}
+		</>
 	)
 }

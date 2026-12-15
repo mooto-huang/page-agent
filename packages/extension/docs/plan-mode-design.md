@@ -202,6 +202,8 @@ export interface PlanModeConfig {
     - 通过 `[PlanMode]` 日志观察主任务与子任务各自单步 `prompt_tokens` 峰值是否稳定在可控范围内（预期不再出现 40k–70k+ 的线性滚雪球）；
     - 观察长流程的格式漂移报错率与最终 50 条对账完成率。
 
-### Phase 4（可选增强）：UI 计划进度专卡
+### Phase 4：UI 计划进度专卡与子任务明细折叠卡（已实现）
 
-- 若需要比 `[Subtask #N · step/max]` 活动转发更丰富的可视化体验，可后续在 `useAgent` / `cards.tsx` 增加独立的折叠式计划进度看板与子任务明细折叠卡（不阻塞一期可用性）。
+- 在 `controller.ts` 维护 `SubtaskRecord`（含实时 `history`）并通过 `planmodechange` 事件推送 `PlanModeSnapshot`，`MultiPageAgent` 暴露 `planModeSnapshot` 只读属性；
+- 在 `useAgent.ts` 订阅 `planmodechange`，并在 `PlanProgressCard.tsx` 实现顶部可折叠计划进度看板（完成度进度条 + 各计划项状态/备注）与运行中子任务实时折叠卡（`LiveSubtaskCard`）；
+- 在 `cards.tsx` 为 `run_subtask` 步骤增加可折叠子任务明细抽屉（`SubtaskDetailsSection`），展示子任务步数、峰值 tokens、耗时与内部每一步详情。

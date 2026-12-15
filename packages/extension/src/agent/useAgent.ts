@@ -11,6 +11,8 @@ import type {
 import type { LLMConfig } from '@page-agent/llms'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import type { PlanModeSnapshot } from '@/plugins/plan-mode'
+
 import { MultiPageAgent } from './MultiPageAgent'
 import { resolveLLMConfig } from './constants'
 
@@ -33,6 +35,7 @@ export interface UseAgentResult {
 	status: AgentStatus
 	history: HistoricalEvent[]
 	activity: AgentActivity | null
+	planSnapshot: PlanModeSnapshot | null
 	currentTask: string
 	config: ExtConfig | null
 	execute: (task: string) => Promise<ExecutionResult>
@@ -45,6 +48,7 @@ export function useAgent(): UseAgentResult {
 	const [status, setStatus] = useState<AgentStatus>('idle')
 	const [history, setHistory] = useState<HistoricalEvent[]>([])
 	const [activity, setActivity] = useState<AgentActivity | null>(null)
+	const [planSnapshot, setPlanSnapshot] = useState<PlanModeSnapshot | null>(null)
 	const [currentTask, setCurrentTask] = useState('')
 	const [config, setConfig] = useState<ExtConfig | null>(null)
 
@@ -88,14 +92,21 @@ export function useAgent(): UseAgentResult {
 			setActivity(newActivity)
 		}
 
+		const handlePlanModeChange = (e: Event) => {
+			const snapshot = (e as CustomEvent<PlanModeSnapshot>).detail
+			setPlanSnapshot(snapshot)
+		}
+
 		agent.addEventListener('statuschange', handleStatusChange)
 		agent.addEventListener('historychange', handleHistoryChange)
 		agent.addEventListener('activity', handleActivity)
+		agent.addEventListener('planmodechange', handlePlanModeChange)
 
 		return () => {
 			agent.removeEventListener('statuschange', handleStatusChange)
 			agent.removeEventListener('historychange', handleHistoryChange)
 			agent.removeEventListener('activity', handleActivity)
+			agent.removeEventListener('planmodechange', handlePlanModeChange)
 			agent.dispose()
 		}
 	}, [config])
@@ -106,6 +117,7 @@ export function useAgent(): UseAgentResult {
 
 		setCurrentTask(task)
 		setHistory([])
+		setPlanSnapshot(null)
 		return agent.execute(task)
 	}, [])
 
@@ -146,6 +158,7 @@ export function useAgent(): UseAgentResult {
 		status,
 		history,
 		activity,
+		planSnapshot,
 		currentTask,
 		config,
 		execute,

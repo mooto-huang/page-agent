@@ -21,6 +21,9 @@ export {
 	type PlanModeBaseline,
 	type PlanModeInstance,
 	type PlanModeRuntimeOptions,
+	type PlanModeSnapshot,
 	type SubtaskMetrics,
+	type SubtaskRecord,
 } from './controller'
 export { PlanModeSettings } from './PlanModeSettings'
+export { LiveSubtaskCard, PlanProgressCard, SubtaskStatusBadge } from './PlanProgressCard'

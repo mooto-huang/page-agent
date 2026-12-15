@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ConfigPanel } from '@/components/ConfigPanel'
 import { HistoryDetail } from '@/components/HistoryDetail'
 import { HistoryList } from '@/components/HistoryList'
-import { ActivityCard, EventCard } from '@/components/cards'
+import { ActivityCard, SessionEventList } from '@/components/cards'
 import { EmptyState, Logo, MotionOverlay, StatusDot } from '@/components/misc'
 import { Button } from '@/components/ui/button'
 import {
@@ -14,6 +14,7 @@ import {
 	InputGroupTextarea,
 } from '@/components/ui/input-group'
 import { saveSession } from '@/lib/db'
+import { PlanProgressCard } from '@/plugins/plan-mode'
 
 import { useAgent } from '../../agent/useAgent'
 
@@ -29,7 +30,8 @@ export default function App() {
 	const historyRef = useRef<HTMLDivElement>(null)
 	const textareaRef = useRef<HTMLTextAreaElement>(null)
 
-	const { status, history, activity, currentTask, config, execute, stop, configure } = useAgent()
+	const { status, history, activity, planSnapshot, currentTask, config, execute, stop, configure } =
+		useAgent()
 
 	// Persist session when task finishes
 	const prevStatusRef = useRef(status)
@@ -54,7 +56,7 @@ export default function App() {
 		if (historyRef.current) {
 			historyRef.current.scrollTop = historyRef.current.scrollHeight
 		}
-	}, [history, activity])
+	}, [history, activity, planSnapshot])
 
 	const runTask = useCallback(
 		(task: string) => {
@@ -177,13 +179,14 @@ export default function App() {
 					</div>
 				)}
 
+				{/* Plan progress */}
+				<PlanProgressCard snapshot={planSnapshot} />
+
 				{/* History */}
 				<div ref={historyRef} className="flex-1 overflow-y-auto p-3 space-y-2">
 					{showEmptyState && <EmptyState />}
 
-					{history.map((event, index) => (
-						<EventCard key={index} event={event} />
-					))}
+					<SessionEventList history={history} planSnapshot={planSnapshot} />
 
 					{/* Activity indicator at bottom */}
 					{activity && <ActivityCard activity={activity} />}

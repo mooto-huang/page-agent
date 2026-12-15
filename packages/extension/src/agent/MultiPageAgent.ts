@@ -4,6 +4,7 @@ import {
 	type PlanModeBaseline,
 	type PlanModeConfig,
 	type PlanModeInstance,
+	type PlanModeSnapshot,
 	createPlanMode,
 } from '@/plugins/plan-mode'
 import { type TabGuardInstance, createTabGuard } from '@/plugins/tab-guard/controller'
@@ -137,6 +138,10 @@ export class MultiPageAgent extends PageAgentCore {
 
 			chrome.storage.local.set({ isAgentRunning: running }).catch(console.error)
 		})
+	}
+
+	get planModeSnapshot(): PlanModeSnapshot {
+		return this.#planMode.getSnapshot()
 	}
 
 	override async execute(task: string): Promise<ExecutionResult> {

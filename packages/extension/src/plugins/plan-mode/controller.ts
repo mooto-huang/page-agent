@@ -3,6 +3,7 @@ import {
 	type AgentConfig,
 	type AgentStepEvent,
 	type ExecutionResult,
+	type HistoricalEvent,
 	PageAgentCore,
 	type PageAgentCoreConfig,
 	type PageAgentTool,
@@ -55,6 +56,25 @@ export interface SubtaskMetrics {
 	durationMs: number
 }
 
+export interface SubtaskRecord {
+	subtaskNumber: number
+	planItemId?: string
+	goal: string
+	status: 'running' | 'completed' | 'failed' | 'max_steps' | 'error' | 'aborted'
+	stepsUsed: number
+	maxSteps: number
+	maxPromptTokens?: number
+	totalTokens?: number
+	durationMs?: number
+	history: HistoricalEvent[]
+}
+
+export interface PlanModeSnapshot {
+	enabled: boolean
+	items: PlanItem[]
+	subtasks: SubtaskRecord[]
+}
+
 export interface PlanModeBaseline {
 	tools: Map<string, PageAgentTool>
 	systemPrompt: string | undefined
@@ -78,6 +98,7 @@ export interface PlanModeInstance {
 	onDispose: () => void
 	getPlanSnapshot: () => PlanItem[]
 	getSubtaskMetrics: () => SubtaskMetrics[]
+	getSnapshot: () => PlanModeSnapshot
 }
 
 const planItemStatusSchema = z.enum(['pending', 'in_progress', 'completed', 'failed'])
@@ -211,9 +232,30 @@ export function createPlanMode(options: PlanModeRuntimeOptions): PlanModeInstanc
 	let planItems: PlanItem[] = []
 	let subtaskCounter = 0
 	let subtaskMetrics: SubtaskMetrics[] = []
+	let subtaskRecords: SubtaskRecord[] = []
 	let activeSubtaskCount = 0
 	let activeWorker: PageAgentCore | null = null
 	let activePlannerAgent: PageAgentCore | null = null
+
+	function getSnapshot(): PlanModeSnapshot {
+		return {
+			enabled: taskConfig.enabled,
+			items: planItems.map((item) => ({ ...item })),
+			subtasks: subtaskRecords.map((record) => ({
+				...record,
+				history: [...record.history],
+			})),
+		}
+	}
+
+	function emitSnapshot(): void {
+		if (!activePlannerAgent) return
+		activePlannerAgent.dispatchEvent(
+			new CustomEvent<PlanModeSnapshot>('planmodechange', {
+				detail: getSnapshot(),
+			})
+		)
+	}
 
 	async function resolveTaskConfig(): Promise<PlanModeConfig> {
 		if (options.configOverride === false) {
@@ -288,6 +330,7 @@ export function createPlanMode(options: PlanModeRuntimeOptions): PlanModeInstanc
 			}
 
 			planItems = deduped
+			emitSnapshot()
 
 			let completed = 0
 			let inProgress = 0
@@ -404,6 +447,24 @@ export function createPlanMode(options: PlanModeRuntimeOptions): PlanModeInstanc
 				}
 			}
 
+			const record: SubtaskRecord = {
+				subtaskNumber: subtaskNum,
+				planItemId,
+				goal: input.goal,
+				status: 'running',
+				stepsUsed: 0,
+				maxSteps: effectiveMaxSteps,
+				history: [],
+			}
+			subtaskRecords.push(record)
+			emitSnapshot()
+
+			const onWorkerHistoryChange = () => {
+				record.history = [...subAgent.history]
+				record.stepsUsed = subAgent.history.filter((event) => event.type === 'step').length
+				emitSnapshot()
+			}
+
 			const onAbortSignal = () => {
 				void subAgent.stop()
 			}
@@ -414,6 +475,7 @@ export function createPlanMode(options: PlanModeRuntimeOptions): PlanModeInstanc
 			activeSubtaskCount += 1
 			activeWorker = subAgent
 			subAgent.addEventListener('activity', forwardActivity)
+			subAgent.addEventListener('historychange', onWorkerHistoryChange)
 			signal.addEventListener('abort', onAbortSignal, { once: true })
 
 			try {
@@ -432,10 +494,18 @@ export function createPlanMode(options: PlanModeRuntimeOptions): PlanModeInstanc
 			} finally {
 				signal.removeEventListener('abort', onAbortSignal)
 				subAgent.removeEventListener('activity', forwardActivity)
+				subAgent.removeEventListener('historychange', onWorkerHistoryChange)
 				if (activeWorker === subAgent) {
 					activeWorker = null
 				}
 				activeSubtaskCount = Math.max(0, activeSubtaskCount - 1)
+				if (signal.aborted && record.status === 'running') {
+					record.status = 'aborted'
+					record.durationMs = Date.now() - startTime
+					record.history = [...subAgent.history]
+					record.stepsUsed = subAgent.history.filter((event) => event.type === 'step').length
+					emitSnapshot()
+				}
 				subAgent.dispose()
 			}
 
@@ -511,6 +581,14 @@ export function createPlanMode(options: PlanModeRuntimeOptions): PlanModeInstanc
 				setPlanItemStatus(planItemId, success ? 'completed' : 'failed', noteSource)
 			}
 
+			record.status = metricStatus
+			record.stepsUsed = stepsUsed
+			record.maxPromptTokens = maxPromptTokens
+			record.totalTokens = totalTokens
+			record.durationMs = durationMs
+			record.history = [...history]
+			emitSnapshot()
+
 			const activeTab = await formatActiveTabSummary()
 			const lines = [
 				success ? `✅ Subtask #${subtaskNum} succeeded` : `❌ Subtask #${subtaskNum} failed`,
@@ -534,6 +612,7 @@ export function createPlanMode(options: PlanModeRuntimeOptions): PlanModeInstanc
 		planItems = []
 		subtaskCounter = 0
 		subtaskMetrics = []
+		subtaskRecords = []
 		activeSubtaskCount = 0
 		activeWorker = null
 		activePlannerAgent = agent
@@ -547,6 +626,7 @@ export function createPlanMode(options: PlanModeRuntimeOptions): PlanModeInstanc
 		if (!resolved.enabled) {
 			agent.config.customSystemPrompt = baseline.systemPrompt
 			agent.config.maxSteps = baseline.maxSteps
+			emitSnapshot()
 			return resolved
 		}
 
@@ -563,6 +643,7 @@ export function createPlanMode(options: PlanModeRuntimeOptions): PlanModeInstanc
 			resolved.allowDirectDomActionsInPlanner
 		)
 		agent.config.maxSteps = resolved.plannerMaxSteps
+		emitSnapshot()
 
 		return resolved
 	}
@@ -621,5 +702,6 @@ export function createPlanMode(options: PlanModeRuntimeOptions): PlanModeInstanc
 		onDispose,
 		getPlanSnapshot: () => planItems.map((item) => ({ ...item })),
 		getSubtaskMetrics: () => subtaskMetrics.map((metric) => ({ ...metric })),
+		getSnapshot,
 	}
 }

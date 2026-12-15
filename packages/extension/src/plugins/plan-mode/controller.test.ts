@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { RemotePageController } from '../../agent/RemotePageController'
 import type { TabsController } from '../../agent/TabsController'
-import { type PlanModeBaseline, createPlanMode } from './controller'
+import { type PlanModeBaseline, type PlanModeSnapshot, createPlanMode } from './controller'
 import { DEFAULT_PLAN_MODE_CONFIG, type PlanModeConfig } from './storage'
 
 type TestFetch = (...args: Parameters<typeof globalThis.fetch>) => Promise<Response>
@@ -469,6 +469,10 @@ describe('plan-mode controller', () => {
 		expect(planMode.getPlanSnapshot()).toEqual([
 			{ id: 'b1', title: 'Slow step', status: 'in_progress' },
 		])
+		expect(planMode.getSnapshot().subtasks[0]).toMatchObject({
+			subtaskNumber: 1,
+			status: 'aborted',
+		})
 	})
 
 	it('reports partial progress diagnostics on worker max_steps and catches onBeforeStep errors', async () => {
@@ -701,5 +705,72 @@ describe('plan-mode controller', () => {
 			maxSteps: 5,
 			stepsUsed: 1,
 		})
+	})
+
+	it('emits planmodechange snapshots with live worker history and final subtask metrics', async () => {
+		const snapshots: PlanModeSnapshot[] = []
+		let snapshotDuringWorkerStep2: PlanModeSnapshot | null = null
+
+		const { planMode, outerAgent, baseline } = setupHarness({
+			responses: [
+				agentResponse({
+					action: {
+						update_plan: {
+							items: [{ id: 'p1', title: 'Step one', status: 'pending' }],
+						},
+					},
+				}),
+				agentResponse({
+					action: {
+						run_subtask: { plan_item_id: 'p1', goal: 'Execute step one' },
+					},
+				}),
+				agentResponse(
+					{ action: { click_element_by_index: { index: 0 } } },
+					{ prompt_tokens: 310, completion_tokens: 20, total_tokens: 330 }
+				),
+				async () => {
+					snapshotDuringWorkerStep2 = planMode.getSnapshot()
+					return agentResponse(
+						{ action: { done: { text: 'Subtask finished', success: true } } },
+						{ prompt_tokens: 420, completion_tokens: 25, total_tokens: 445 }
+					)
+				},
+				agentResponse({
+					action: { done: { text: 'All complete', success: true } },
+				}),
+			],
+		})
+
+		outerAgent.addEventListener('planmodechange', (event) => {
+			snapshots.push((event as CustomEvent<PlanModeSnapshot>).detail)
+		})
+
+		await planMode.prepareForTask(outerAgent, baseline)
+		await outerAgent.execute('Track live subtask snapshots')
+
+		expect(snapshotDuringWorkerStep2).not.toBeNull()
+		expect(snapshotDuringWorkerStep2!.subtasks[0]).toMatchObject({
+			subtaskNumber: 1,
+			planItemId: 'p1',
+			status: 'running',
+			stepsUsed: 1,
+		})
+		expect(snapshotDuringWorkerStep2!.subtasks[0].history.some((e) => e.type === 'step')).toBe(true)
+
+		const finalSnapshot = planMode.getSnapshot()
+		expect(finalSnapshot.enabled).toBe(true)
+		expect(finalSnapshot.items).toEqual([
+			{ id: 'p1', title: 'Step one', status: 'completed', note: 'Subtask finished' },
+		])
+		expect(finalSnapshot.subtasks[0]).toMatchObject({
+			subtaskNumber: 1,
+			status: 'completed',
+			stepsUsed: 2,
+			maxPromptTokens: 420,
+			totalTokens: 775,
+		})
+		expect(finalSnapshot.subtasks[0].history.filter((e) => e.type === 'step')).toHaveLength(2)
+		expect(snapshots.length).toBeGreaterThanOrEqual(4)
 	})
 })
