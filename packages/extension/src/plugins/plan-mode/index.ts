@@ -18,7 +18,9 @@ export {
 } from './prompts'
 export {
 	createPlanMode,
+	parsePlanModeCommand,
 	type PlanModeBaseline,
+	type PlanModeCommandParseResult,
 	type PlanModeInstance,
 	type PlanModeRuntimeOptions,
 	type PlanModeSnapshot,

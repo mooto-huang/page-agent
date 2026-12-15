@@ -92,13 +92,35 @@ export interface PlanModeRuntimeOptions {
 }
 
 export interface PlanModeInstance {
-	prepareForTask: (agent: PageAgentCore, baseline: PlanModeBaseline) => Promise<PlanModeConfig>
+	prepareForTask: (
+		agent: PageAgentCore,
+		baseline: PlanModeBaseline,
+		taskOverride?: Partial<PlanModeConfig>
+	) => Promise<PlanModeConfig>
 	wrapPageController: (raw: RemotePageController) => RemotePageController
 	onAbort: () => void
 	onDispose: () => void
 	getPlanSnapshot: () => PlanItem[]
 	getSubtaskMetrics: () => SubtaskMetrics[]
 	getSnapshot: () => PlanModeSnapshot
+}
+
+export interface PlanModeCommandParseResult {
+	triggered: boolean
+	task: string
+}
+
+const PLAN_COMMAND_RE = /^\s*\/plan(?:\s+([\s\S]*))?$/i
+
+export function parsePlanModeCommand(rawTask: string): PlanModeCommandParseResult {
+	const match = PLAN_COMMAND_RE.exec(rawTask)
+	if (!match) {
+		return { triggered: false, task: rawTask }
+	}
+	return {
+		triggered: true,
+		task: (match[1] ?? '').trim(),
+	}
 }
 
 const planItemStatusSchema = z.enum(['pending', 'in_progress', 'completed', 'failed'])
@@ -257,15 +279,21 @@ export function createPlanMode(options: PlanModeRuntimeOptions): PlanModeInstanc
 		)
 	}
 
-	async function resolveTaskConfig(): Promise<PlanModeConfig> {
+	async function resolveTaskConfig(
+		taskOverride?: Partial<PlanModeConfig>
+	): Promise<PlanModeConfig> {
 		if (options.configOverride === false) {
 			return { ...DEFAULT_PLAN_MODE_CONFIG, enabled: false }
 		}
 		const loaded = await loadConfig()
-		if (options.configOverride && typeof options.configOverride === 'object') {
-			return normalizePlanModeConfig({ ...loaded, ...options.configOverride })
+		const merged: Partial<PlanModeConfig> = {
+			...loaded,
+			...(options.configOverride && typeof options.configOverride === 'object'
+				? options.configOverride
+				: {}),
+			...(taskOverride ?? {}),
 		}
-		return loaded
+		return normalizePlanModeConfig(merged)
 	}
 
 	function setPlanItemStatus(id: string | undefined, status: PlanItemStatus, note?: string): void {
@@ -605,9 +633,13 @@ export function createPlanMode(options: PlanModeRuntimeOptions): PlanModeInstanc
 
 	async function prepareForTask(
 		agent: PageAgentCore,
-		baseline: PlanModeBaseline
+		baseline: PlanModeBaseline,
+		taskOverride?: Partial<PlanModeConfig>
 	): Promise<PlanModeConfig> {
-		const resolved = await resolveTaskConfig()
+		const resolved = await resolveTaskConfig(taskOverride)
+		if (agent.disposed) {
+			return resolved
+		}
 		taskConfig = resolved
 		planItems = []
 		subtaskCounter = 0

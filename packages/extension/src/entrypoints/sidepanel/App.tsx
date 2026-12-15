@@ -1,4 +1,4 @@
-import { History, Send, Settings, Square } from 'lucide-react'
+import { History, ListTodo, Send, Settings, Square } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { ConfigPanel } from '@/components/ConfigPanel'
@@ -14,7 +14,12 @@ import {
 	InputGroupTextarea,
 } from '@/components/ui/input-group'
 import { saveSession } from '@/lib/db'
-import { PlanProgressCard } from '@/plugins/plan-mode'
+import {
+	PlanProgressCard,
+	loadPlanModeConfig,
+	parsePlanModeCommand,
+	subscribePlanModeConfig,
+} from '@/plugins/plan-mode'
 
 import { useAgent } from '../../agent/useAgent'
 
@@ -27,11 +32,26 @@ type View =
 export default function App() {
 	const [view, setView] = useState<View>({ name: 'chat' })
 	const [inputValue, setInputValue] = useState('')
+	const [globalPlanEnabled, setGlobalPlanEnabled] = useState(false)
 	const historyRef = useRef<HTMLDivElement>(null)
 	const textareaRef = useRef<HTMLTextAreaElement>(null)
 
 	const { status, history, activity, planSnapshot, currentTask, config, execute, stop, configure } =
 		useAgent()
+
+	useEffect(() => {
+		let mounted = true
+		loadPlanModeConfig().then((cfg) => {
+			if (mounted) setGlobalPlanEnabled(cfg.enabled)
+		})
+		const unsubscribe = subscribePlanModeConfig((cfg) => {
+			if (mounted) setGlobalPlanEnabled(cfg.enabled)
+		})
+		return () => {
+			mounted = false
+			unsubscribe()
+		}
+	}, [])
 
 	// Persist session when task finishes
 	const prevStatusRef = useRef(status)
@@ -61,7 +81,8 @@ export default function App() {
 	const runTask = useCallback(
 		(task: string) => {
 			const normalizedTask = task.trim()
-			if (!normalizedTask || status === 'running') return
+			const parsed = parsePlanModeCommand(normalizedTask)
+			if (!normalizedTask || (parsed.triggered && !parsed.task) || status === 'running') return
 
 			setInputValue('')
 			setView({ name: 'chat' })
@@ -86,10 +107,17 @@ export default function App() {
 		stop()
 	}, [stop])
 
+	const parsedInput = parsePlanModeCommand(inputValue)
+	const canSend =
+		status !== 'running' &&
+		(parsedInput.triggered ? parsedInput.task.length > 0 : inputValue.trim().length > 0)
+
 	const handleKeyDown = (e: React.KeyboardEvent) => {
 		if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
 			e.preventDefault()
-			handleSubmit()
+			if (canSend) {
+				handleSubmit()
+			}
 		}
 	}
 
@@ -195,10 +223,25 @@ export default function App() {
 
 			{/* Input */}
 			<footer className="border-t p-3">
+				{!isRunning && parsedInput.triggered && (
+					<div className="mb-2 flex items-center gap-2 rounded-md border border-blue-500/30 bg-blue-500/10 px-2.5 py-1.5 text-[11px]">
+						<ListTodo className="size-3.5 text-blue-500 shrink-0" />
+						<span className="font-mono text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+							/plan
+						</span>
+						<span className="text-muted-foreground truncate">
+							{!parsedInput.task
+								? 'Enter your task after /plan to run in Plan Mode'
+								: globalPlanEnabled
+									? 'Plan Mode (already enabled in Settings)'
+									: 'Plan Mode will be enabled for this task'}
+						</span>
+					</div>
+				)}
 				<InputGroup className="relative rounded-lg">
 					<InputGroupTextarea
 						ref={textareaRef}
-						placeholder="Describe your task... (Enter to send)"
+						placeholder="Describe your task... (prefix /plan for Plan Mode, Enter to send)"
 						value={inputValue}
 						onChange={(e) => setInputValue(e.target.value)}
 						onKeyDown={handleKeyDown}
@@ -222,7 +265,7 @@ export default function App() {
 								size="icon-sm"
 								variant="default"
 								onClick={() => handleSubmit()}
-								disabled={!inputValue.trim()}
+								disabled={!canSend}
 								className="size-7 cursor-pointer"
 								aria-label="Send"
 								title="Send"

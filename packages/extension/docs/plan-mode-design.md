@@ -118,6 +118,7 @@ export interface PlanModeConfig {
 - **`maxSteps` 优先级**：启用 Plan Mode 时直接采用 `plannerMaxSteps`（用户调小同样生效）；未启用 Plan Mode 时回退到常规 `Advanced -> Max Steps`（默认 `40`）。
 - **数值归一化与写入串行化**：`normalizePlanModeConfig()` 对布尔值做类型校验，对数值字段校验 `Number.isFinite` 后四舍五入并按 `PLAN_MODE_LIMITS` 钳制；`savePlanModeConfig()` 采用与 `tab-guard/storage.ts` 相同的 `saveQueue` 串行队列，避免并发更新覆盖及存储异常破坏队列。
 - **调用侧覆盖（Programmatic Override）**：`MultiPageAgentConfig` 与 `main-world.ts` 的 `ExecuteConfig` 支持可选 `planMode?: Partial<PlanModeConfig> | false` 覆盖，允许外部批处理脚本（如 `erp-stress-test/page-a.html` 自带分批驱动）显式禁用或按任务定制参数，避免与外层循环套娃。
+- **单次任务临时触发（`/plan` 斜杠命令）**：即使全局开关处于关闭状态，在任务开头输入 `/plan <任务内容>`（支持空白/换行分隔，不区分大小写）也可临时仅为当前任务开启 Plan Mode，不修改 `chrome.storage.local` 持久化配置；下一次不带 `/plan` 的任务自动从基线还原。若调用侧显式传入 `planMode: false`，则忽略 `/plan` 命令以保持硬禁用优先级。
 
 ### 4.3 核心耦合点的低侵入解法（`controller.ts`）
 
@@ -127,8 +128,8 @@ export interface PlanModeConfig {
     - **原因**：[PageAgentCore.execute()](../../core/src/PageAgentCore.ts) 在进入 `await onBeforeTask?.(this)` 之前就缓存了 `const maxSteps = this.config.maxSteps`；同时 `useAgent.ts` 会在多轮任务间**复用同一个 `MultiPageAgent` 实例**，而 `<PlanModeSettings />` 直接将开关持久化到 `chrome.storage.local`，切换开关并不会重建 Agent 实例。
     - **解法**：
         - 在 `MultiPageAgent` 构造函数执行 `super(...)` 后立即快照基线：`baseline = { tools: new Map(this.tools), systemPrompt: this.config.customSystemPrompt, maxSteps: this.config.maxSteps }`。
-        - 覆写 `MultiPageAgent.execute(task)`：先做非侵入前置守卫（若 `this.disposed || this.status === 'running' || !task` 直接走 `super.execute(task)` 避免并发请求篡改正在运行的工具集），随后调用 `await this.#planMode.prepareForTask(this, this.#baseline)` 读取并锁定本次任务的配置快照（合并 `configOverride`），清理上次任务的 `planItems` 与计数；若启用则注入 Planner 工具集/提示词/`plannerMaxSteps`（默认移除直操 DOM 工具），若关闭则从基线干净还原，再调用 `super.execute(task)`。
-        - 这样 SidePanel、Hub、`window.PAGE_AGENT_EXT` 三处入口均无需任何额外适配，且支持同一实例上“开启 → 关闭 → 再开启”热切换。
+        - 覆写 `MultiPageAgent.execute(task)`：先做非侵入前置守卫（若 `this.disposed || this.status === 'running' || !task` 直接走 `super.execute(task)` 避免并发请求篡改正在运行的工具集）；当 `configOverride !== false` 时通过 `parsePlanModeCommand(task)` 解析开头 `/plan` 命令（仅匹配消息起始的 `/plan` + 空白/换行，避免误伤 URL 路径中的 `/plan`），剥离前缀得到干净的 `effectiveTask` 与单次覆盖 `taskOverride = { enabled: true }`（若剥离后为空字符串直接由 `super.execute('')` 抛出校验错误）；随后调用 `await this.#planMode.prepareForTask(this, this.#baseline, taskOverride)` 读取并锁定本次任务的配置快照（合并 `configOverride` 与 `taskOverride`），清理上次任务的 `planItems` 与计数；若启用则注入 Planner 工具集/提示词/`plannerMaxSteps`（默认移除直操 DOM 工具），若关闭则从基线干净还原，再调用 `super.execute(effectiveTask)`。
+        - 这样 SidePanel、Hub、`window.PAGE_AGENT_EXT` 三处入口均自然支持 `/plan`，且 `useAgent` / 历史数据库保留原始 `/plan ...` 文本使得 History 中的 **Run again** 重跑可自动沿用 Plan Mode，同时底层 `<user_request>` 与 Chrome Tab Group 标题保持干净无前缀；支持同一实例上“开启 → 关闭 → 再开启”及“单次 `/plan` → 普通任务”无缝切换。
 
 2. **双层控制器代理（`wrapPageController` + `createSubtaskPageController`）**
     - **勘误说明**：扩展中 [RemotePageController](../src/agent/RemotePageController.ts) 的 `showMask()`、`hideMask()`、`dispose()` 本身均为空实现，页面遮罩实际上由 `tab-guard/content.ts` 轮询 `isAgentRunning` / `agentHeartbeat` / `currentTabId` 驱动，独立 `PageAgentCore` 子实例不会干扰该心跳。
@@ -168,12 +169,13 @@ export interface PlanModeConfig {
 1. [MultiPageAgent.ts](../src/agent/MultiPageAgent.ts)：
     - 在 `MultiPageAgentConfig` 新增 `planMode?: Partial<PlanModeConfig> | false`；
     - 构造期挂载 `createPlanMode()`、`planMode.wrapPageController(...)` 并记录基线快照；
-    - 覆写 `execute(task)` 在进入 `super.execute(task)` 前执行 `await this.#planMode.prepareForTask(this, this.#baseline)`；
+    - 覆写 `execute(task)` 解析 `/plan` 单次命令并在进入 `super.execute(...)` 前执行 `await this.#planMode.prepareForTask(this, this.#baseline, taskOverride)`；
     - 在 `stop()` 与 `onDispose` 中分别调用 `planMode.onAbort()` 与 `planMode.onDispose()`。
 2. [main-world.ts](../src/entrypoints/main-world.ts)：
     - 在 `ExecuteConfig` 新增可选 `planMode?: Partial<PlanModeConfig> | false` 并在 `postMessage` 中透传。
-3. [ConfigPanel.tsx](../src/components/ConfigPanel.tsx) 与 [hub/App.tsx](../src/entrypoints/hub/App.tsx)：
-    - 在 `<TabGuardSettings />` 下方挂载 `<PlanModeSettings />`（沿用 `TabGuardSettings` 相同的并发安全读写模式；步数输入框采用本地草稿态 + `onBlur`/回车提交校验，避免键入过程被中途钳制）。
+3. [ConfigPanel.tsx](../src/components/ConfigPanel.tsx)、[sidepanel/App.tsx](../src/entrypoints/sidepanel/App.tsx) 与 [hub/App.tsx](../src/entrypoints/hub/App.tsx)：
+    - 在 `<TabGuardSettings />` 下方挂载 `<PlanModeSettings />`（沿用 `TabGuardSettings` 相同的并发安全读写模式；步数输入框采用本地草稿态 + `onBlur`/回车提交校验，避免键入过程被中途钳制）；
+    - 在 SidePanel 输入框检测到 `/plan` 前缀时显示紧凑模式提示条并拦截空 `/plan` 提交。
 
 ---
 

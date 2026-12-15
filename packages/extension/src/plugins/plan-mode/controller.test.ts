@@ -9,7 +9,12 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { RemotePageController } from '../../agent/RemotePageController'
 import type { TabsController } from '../../agent/TabsController'
-import { type PlanModeBaseline, type PlanModeSnapshot, createPlanMode } from './controller'
+import {
+	type PlanModeBaseline,
+	type PlanModeSnapshot,
+	createPlanMode,
+	parsePlanModeCommand,
+} from './controller'
 import { DEFAULT_PLAN_MODE_CONFIG, type PlanModeConfig } from './storage'
 
 type TestFetch = (...args: Parameters<typeof globalThis.fetch>) => Promise<Response>
@@ -772,5 +777,63 @@ describe('plan-mode controller', () => {
 		})
 		expect(finalSnapshot.subtasks[0].history.filter((e) => e.type === 'step')).toHaveLength(2)
 		expect(snapshots.length).toBeGreaterThanOrEqual(4)
+	})
+
+	it('parses /plan slash commands strictly at message start without false positives', () => {
+		expect(parsePlanModeCommand('/plan Process 10 orders')).toEqual({
+			triggered: true,
+			task: 'Process 10 orders',
+		})
+		expect(parsePlanModeCommand('  /PLAN\nStep 1\nStep 2  ')).toEqual({
+			triggered: true,
+			task: 'Step 1\nStep 2',
+		})
+		expect(parsePlanModeCommand('/plan   ')).toEqual({
+			triggered: true,
+			task: '',
+		})
+		expect(parsePlanModeCommand('/planning trip')).toEqual({
+			triggered: false,
+			task: '/planning trip',
+		})
+		expect(parsePlanModeCommand('Open https://example.com/plan page')).toEqual({
+			triggered: false,
+			task: 'Open https://example.com/plan page',
+		})
+	})
+
+	it('enables plan mode for one task via taskOverride and restores disabled baseline afterward', async () => {
+		const { planMode, outerAgent, baseline } = setupHarness({
+			config: { enabled: false, plannerMaxSteps: 85 },
+			responses: [
+				agentResponse({ action: { done: { text: 'One-shot plan task', success: true } } }),
+				agentResponse({ action: { done: { text: 'Normal task', success: true } } }),
+			],
+		})
+
+		// Task 1: temporarily enabled via taskOverride (e.g. /plan)
+		await planMode.prepareForTask(outerAgent, baseline, { enabled: true })
+		expect(outerAgent.tools.has('run_subtask')).toBe(true)
+		expect(outerAgent.tools.has('click_element_by_index')).toBe(false)
+		expect(outerAgent.config.maxSteps).toBe(85)
+		await outerAgent.execute('One-shot plan task')
+
+		// Task 2: without taskOverride, reverts cleanly to stored disabled config
+		await planMode.prepareForTask(outerAgent, baseline)
+		expect(outerAgent.tools.has('run_subtask')).toBe(false)
+		expect(outerAgent.tools.has('click_element_by_index')).toBe(true)
+		expect(outerAgent.config.maxSteps).toBe(40)
+		await outerAgent.execute('Normal task')
+
+		// configOverride=false retains top priority over taskOverride
+		const hardDisabled = setupHarness({
+			config: { enabled: false },
+			configOverride: false,
+		})
+		await hardDisabled.planMode.prepareForTask(hardDisabled.outerAgent, hardDisabled.baseline, {
+			enabled: true,
+		})
+		expect(hardDisabled.outerAgent.tools.has('run_subtask')).toBe(false)
+		expect(hardDisabled.outerAgent.config.maxSteps).toBe(40)
 	})
 })

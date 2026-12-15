@@ -6,6 +6,7 @@ import {
 	type PlanModeInstance,
 	type PlanModeSnapshot,
 	createPlanMode,
+	parsePlanModeCommand,
 } from '@/plugins/plan-mode'
 import { type TabGuardInstance, createTabGuard } from '@/plugins/tab-guard/controller'
 
@@ -35,6 +36,7 @@ export class MultiPageAgent extends PageAgentCore {
 	#tabGuard: TabGuardInstance
 	#planMode: PlanModeInstance
 	#baseline: PlanModeBaseline
+	#configOverride: Partial<PlanModeConfig> | false | undefined
 	#preparingTask = false
 
 	constructor(config: MultiPageAgentConfig) {
@@ -114,6 +116,7 @@ export class MultiPageAgent extends PageAgentCore {
 
 		this.#tabGuard = tabGuard
 		this.#planMode = planMode
+		this.#configOverride = config.planMode
 		this.#baseline = {
 			tools: new Map(this.tools),
 			systemPrompt: this.config.customSystemPrompt,
@@ -151,13 +154,29 @@ export class MultiPageAgent extends PageAgentCore {
 		if (this.#preparingTask) {
 			throw new Error('A task is already running.')
 		}
+
+		let effectiveTask = task
+		let taskOverride: Partial<PlanModeConfig> | undefined
+
+		if (this.#configOverride !== false) {
+			const parsed = parsePlanModeCommand(task)
+			if (parsed.triggered) {
+				effectiveTask = parsed.task
+				taskOverride = { enabled: true }
+			}
+		}
+
+		if (!effectiveTask) {
+			return super.execute('')
+		}
+
 		this.#preparingTask = true
 		try {
-			await this.#planMode.prepareForTask(this, this.#baseline)
+			await this.#planMode.prepareForTask(this, this.#baseline, taskOverride)
 		} finally {
 			this.#preparingTask = false
 		}
-		return super.execute(task)
+		return super.execute(effectiveTask)
 	}
 
 	override async stop(): Promise<void> {
